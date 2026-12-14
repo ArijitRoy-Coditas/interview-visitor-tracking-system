@@ -1,0 +1,29 @@
+# Profile "test": used by the DB-backed tests (IntegrationTestBase). Needs a throw-away PostgreSQL database; the tests skip
+# themselves when it is unreachable. Override with TEST_DB_URL / TEST_DB_USER / TEST_DB_PASSWORD.
+spring:
+  datasource:
+    url: ${TEST_DB_URL:jdbc:postgresql://localhost:5434/visitor_tracker_test}
+    username: ${TEST_DB_USER:visitor}
+    password: ${TEST_DB_PASSWORD:visitor_dev_pw}
+  quartz:
+    auto-startup: false          # triggers are stored but never fire: tests call the handlers/commands directly
+  main:
+    banner-mode: off
+
+app:
+  mail:
+    enabled: false               # no SMTP; tests plug in a FakeEmailSender
+  photo-dir: target/test-photos
+  reconcile-interval-ms: 3600000
+  outbox-poll-ms: 3600000
+  ack-token-secret: test-only-ack-secret
+  base-url: http://app.test
+
+logging:
+  level:
+    root: WARN
+    com.coditas: WARN
+    org.flywaydb: WARN
+    org.springframework: WARN
+    org.quartz: ERROR
+    com.zaxxer: WARN

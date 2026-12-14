@@ -47,9 +47,11 @@ public class AuditController {
         if (from != null) { w.append(" AND a.occurred_at >= :from"); p.put("from", Db.ts(from.atStartOfDay(zone).toInstant())); }
         if (to != null) { w.append(" AND a.occurred_at < :to"); p.put("to", Db.ts(to.plusDays(1).atStartOfDay(zone).toInstant())); }
         if (actorId != null) { w.append(" AND a.actor_user_id = :actor"); p.put("actor", actorId); }
-        if (action != null && !action.isBlank()) {
+        List<String> actions = action == null ? List.of()
+                : java.util.Arrays.stream(action.split(",")).map(String::trim).filter(x -> !x.isEmpty()).toList();
+        if (!actions.isEmpty()) { // (an empty IN () list would be a SQL error, e.g. for action=",")
             w.append(" AND a.action IN (:actions)");
-            p.put("actions", List.of(action.split(",")));
+            p.put("actions", actions);
         }
         if (interviewId != null) { w.append(" AND a.interview_id = :iv"); p.put("iv", interviewId); }
         if (ref != null && !ref.isBlank()) { w.append(" AND i.public_ref ILIKE :ref"); p.put("ref", "%" + ref.trim() + "%"); }

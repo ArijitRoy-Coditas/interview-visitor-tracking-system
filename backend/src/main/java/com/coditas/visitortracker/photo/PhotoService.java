@@ -20,8 +20,10 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
 /**
- * Never trusts the browser: type by magic bytes, size cap, real decode, then re-encode as JPEG (removes EXIF/GPS and any
- * embedded payload). WebP is detected but not accepted because the JDK has no WebP decoder (documented gap).
+ * Never trusts the browser: type by magic bytes (JPEG, PNG or WebP), size cap, real decode, then re-encode as JPEG (removes
+ * EXIF/GPS and any embedded payload). The JDK has no WebP decoder, so WebP is decoded by the TwelveMonkeys
+ * {@code imageio-webp} reader (registered with ImageIO through its service-loader entry) and then handled exactly like PNG.
+ * Image dimensions are read from the header first, so a decompression bomb is rejected before any pixel is decoded.
  */
 @Service
 public class PhotoService {
@@ -33,7 +35,10 @@ public class PhotoService {
 
     private final ObjectStore store;
 
-    public PhotoService(ObjectStore store) { this.store = store; }
+    public PhotoService(ObjectStore store) {
+        this.store = store;
+        ImageIO.scanForPlugins(); // make sure the WebP reader is found even when the app runs from a nested (fat) jar
+    }
 
     public Stored store(byte[] upload) {
         byte[] jpeg = normalise(upload);
@@ -52,8 +57,8 @@ public class PhotoService {
         boolean jpeg = in.length > 3 && (in[0] & 0xFF) == 0xFF && (in[1] & 0xFF) == 0xD8 && (in[2] & 0xFF) == 0xFF;
         boolean png = in.length > 8 && (in[0] & 0xFF) == 0x89 && in[1] == 'P' && in[2] == 'N' && in[3] == 'G';
         boolean webp = in.length > 12 && in[0] == 'R' && in[1] == 'I' && in[2] == 'F' && in[3] == 'F' && in[8] == 'W' && in[9] == 'E';
-        if (webp) throw new ApiException(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "PHOTO_TYPE", "WebP is not supported yet. Please use a JPEG or PNG photo.");
-        if (!jpeg && !png) throw new ApiException(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "PHOTO_TYPE", "The photo must be a JPEG or PNG image.");
+        if (!jpeg && !png && !webp)
+            throw new ApiException(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "PHOTO_TYPE", "The photo must be a JPEG, PNG or WebP image.");
         try (ImageInputStream iis = ImageIO.createImageInputStream(new ByteArrayInputStream(in))) {
             Iterator<ImageReader> readers = ImageIO.getImageReaders(iis);
             if (!readers.hasNext()) throw bad();

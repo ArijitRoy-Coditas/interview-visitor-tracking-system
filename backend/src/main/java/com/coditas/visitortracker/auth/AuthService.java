@@ -114,12 +114,14 @@ public class AuthService {
     }
 
     public void resetPassword(String token, String newPassword) {
-        UUID uid = tokens.consume(token);
-        UserRow u = users.findById(uid).orElseThrow(() -> ApiException.notFound("User"));
-        policy.check(newPassword, u.email());
-        tx.executeWithoutResult(s -> {
-            users.setPassword(uid, encoder.encode(newPassword), false);
-            audit.record(AuditAction.PASSWORD_RESET_DONE, new Actor("USER", u.id(), u.role().name(), u.name()), "user", uid, null, null);
+        // One transaction: a too-weak password rolls back the "token used" mark, so the user can retry with the same link.
+        UUID uid = tx.execute(s -> {
+            UUID id = tokens.consume(token);
+            UserRow u = users.findById(id).orElseThrow(() -> ApiException.notFound("User"));
+            policy.check(newPassword, u.email());
+            users.setPassword(id, encoder.encode(newPassword), false);
+            audit.record(AuditAction.PASSWORD_RESET_DONE, new Actor("USER", u.id(), u.role().name(), u.name()), "user", id, null, null);
+            return id;
         });
         sessions.revokeAll(uid);
     }

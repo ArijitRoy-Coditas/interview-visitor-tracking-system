@@ -1,6 +1,6 @@
 // Small fetch wrapper: cookie session + CSRF header (double-submit cookie "XSRF-TOKEN").
 export class ApiError extends Error {
-  constructor(public status: number, public code: string, message: string) { super(message); }
+  constructor(public status: number, public code: string, message: string, public fields: Record<string, string> = {}) { super(message); }
 }
 
 function cookie(name: string): string {
@@ -17,7 +17,8 @@ export async function api<T>(method: string, path: string, body?: unknown): Prom
   }
   const res = await fetch(path, { method, headers, credentials: 'include', body: body === undefined ? undefined : JSON.stringify(body) });
   const text = await res.text();
-  const data = text ? JSON.parse(text) : null;
-  if (!res.ok) throw new ApiError(res.status, data?.code ?? 'ERROR', data?.message ?? res.statusText);
+  let data: any = null;
+  try { data = text ? JSON.parse(text) : null; } catch { data = null; } // e.g. an HTML error page from a proxy
+  if (!res.ok) throw new ApiError(res.status, data?.code ?? 'ERROR', data?.message ?? (res.statusText || 'Request failed'), data?.fields ?? {});
   return data as T;
 }

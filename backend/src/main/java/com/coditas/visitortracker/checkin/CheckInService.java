@@ -11,6 +11,7 @@ import com.coditas.visitortracker.settings.Settings;
 import com.coditas.visitortracker.settings.SettingsService;
 import java.util.List;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -56,11 +57,13 @@ public class CheckInService {
         PhotoService.Stored photo = photos.store(photoBytes); // validated + re-encoded; before the DB transaction
         try {
             return tx.execute(status -> {
-                // serialise concurrent check-ins of the same phone so the duplicate rule cannot be raced
-                jdbc.sql("SELECT pg_advisory_xact_lock(hashtext(:p))").param("p", phone).query().listOfRows();
+                // Serialise concurrent check-ins of the same phone OR the same email so the duplicate rule cannot be raced.
+                // Keys are taken in sorted order, so two requests locking the same pair can never deadlock.
+                for (String key : new TreeSet<>(List.of("phone:" + phone, "email:" + r.email().trim().toLowerCase())))
+                    jdbc.sql("SELECT pg_advisory_xact_lock(hashtext(:p))").param("p", key).query().listOfRows();
                 Interview again = interviews.findByClientRequestId(r.clientRequestId()).orElse(null);
                 if (again != null) { photos.delete(photo.key()); return again.id(); }
-                checkRules(r, phone, s);
+                boolean roomConflictConfirmed = checkRules(r, phone, s); // re-checked inside the transaction
                 String number = r.idProofNumber() == null ? null : r.idProofNumber().replaceAll("\\s+", "");
                 String last4 = number == null || number.isEmpty() ? null : number.substring(Math.max(0, number.length() - 4));
                 UUID candidateId = jdbc.sql("""
@@ -70,7 +73,7 @@ public class CheckInService {
                         .param("t", idType).param("enc", number == null || number.isEmpty() ? null : encryptor.encrypt(number))
                         .param("l4", last4).param("pk", photo.key()).param("pct", photo.contentType()).query(UUID.class).single();
                 return commands.createCheckedIn(r.clientRequestId(), candidateId, r.position().trim(), r.interviewerId(), r.roomId(),
-                        minutes, true, guard, Boolean.TRUE.equals(r.confirmRoomConflict()) && !s.blockRoomDoubleBooking()).id();
+                        minutes, true, guard, roomConflictConfirmed).id();
             });
         } catch (RuntimeException e) {
             try { photos.delete(photo.key()); } catch (Exception ex) { log.warn("Could not delete orphan photo {}", photo.key()); }
@@ -93,7 +96,8 @@ public class CheckInService {
         if (!roomOk) throw ApiException.badRequest("ROOM_INACTIVE", "Room is not available — pick another.");
     }
 
-    private void checkRules(CheckInRequest r, String phone, Settings s) {
+    /** @return true when the room is occupied and the guard confirmed to go ahead anyway (only then is it audited as a conflict) */
+    private boolean checkRules(CheckInRequest r, String phone, Settings s) {
         List<String> dup = jdbc.sql("""
                 SELECT i.public_ref FROM interviews i JOIN candidates c ON c.id = i.candidate_id
                 WHERE i.status <> 'EXITED' AND (c.phone = :p OR lower(c.email) = lower(:e)) LIMIT 1
@@ -107,6 +111,8 @@ public class CheckInService {
                 throw ApiException.conflict("ROOM_BLOCKED", "This room is in use (" + busy.get(0) + "). Pick another room.");
             if (!Boolean.TRUE.equals(r.confirmRoomConflict()))
                 throw ApiException.conflict("ROOM_OCCUPIED", "This room is already in use (" + busy.get(0) + "). Confirm to continue anyway.");
+            return true;
         }
+        return false;
     }
 }

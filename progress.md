@@ -1,6 +1,6 @@
 # Implementation Progress — pick up here
 
-> Last updated: 2026-12-14 (session 4: Module 07). **Working method: one module spec per session**; a module is "complete" only when its backend runs, its tests pass, its frontend exists and its spec's acceptance criteria are ticked off.
+> Last updated: 2026-12-14 (session 5: tests and screens for modules 01-04, 06, 10). **Working method: one module spec per session**; a module is "complete" only when its backend runs, its tests pass, its frontend exists and its spec's acceptance criteria are ticked off.
 > Build: `scripts/mvn.sh -q -B -DskipTests package` is green. Docker infra (postgres :5434, mailpit :8025) is expected to be running.
 
 ## 0. Module status board
@@ -8,9 +8,12 @@
 | Module | Status |
 |---|---|
 | **05 Timers, alerts, acknowledgement** | **Complete for MVP** — see §0.1 (a few documented deviations/gaps) |
-| 01 Auth/users, 02 Settings/rooms, 06 Email, 10 Audit | Code written (session 1), exercised only indirectly by the Module 05 e2e (login, change-password, lockout not tested, invites not tested, settings not tested, email outbox works). **No module-specific tests, no frontend.** |
-| 04 Interview lifecycle | Backend written and exercised through Module 05 e2e (extend, exit, idempotent exit, terminated, access rules). **State-machine unit-test matrix not written; no frontend.** |
-| 03 Check-in & photo | Backend written and exercised (multipart check-in with PNG works). **No tests of its own (validation, duplicate rule, room rules, idempotency, photo re-encode); no camera UI; no S3 adapter; WebP rejected.** |
+| **01 Auth/users** | **Complete for MVP**: tests (lockout, invites, tokens, policy, HTTP flow) + Login / Forgot / Set-password (invite and reset links) / Change-password screens + Admin Users screen. See §0.4 |
+| **02 Settings/rooms** | **Complete for MVP**: tests + Admin Settings and Rooms screens |
+| **03 Check-in & photo** | **Complete for MVP**: validation / duplicate-rule / room-rule / idempotency / concurrency / photo tests, WebP accepted, S3 adapter (`app.storage.type=s3`), camera check-in UI. Gaps in §0.4 |
+| **04 Interview lifecycle** | **Complete for MVP**: full state-machine matrix + command-service tests; Guard dashboard (extend / exit / terminated banner) and Interviewer dashboard (acknowledge / start / left flag / history) |
+| **06 Email** | **Complete for MVP**: RetryPolicy / outbox / worker / admin controller / template tests + Admin Email log screen (detail, resend) |
+| **10 Audit log** | **Complete for MVP**: search / export / append-only tests + Admin Audit log screen (filters in URL, CSV export) |
 | **07 Realtime updates (SSE)** | **Complete for MVP** — see §0.3 |
 | 08 Dashboards, 09 Reports, 11 Privacy/retention | **Not started** (see §3 for the plan). Module 08 can now consume the live hooks (§0.3). |
 
@@ -48,6 +51,16 @@ Tests: 29 backend unit tests (`mvn test`), 17 frontend tests (`npx vitest run`),
 | 5 | Deactivating a user closes the stream | PASS (e2e S7; logout too) |
 Gaps: no `email.failed` e2e (needs a failing SMTP; audience unit-tested); idle-expiry closing is done by the heartbeat sweep (<= 20 s), not e2e-tested; Phase-3 multi-instance `LISTEN/NOTIFY` (FR-RT-9) not built.
 **Lesson:** Spring Session's `SessionDeletedEvent` was NOT delivered to an `@EventListener` on logout here, so closing streams relies on our own events + the sweep, not the library event (the listener for it is kept, harmless).
+
+### 0.4 Session 5 — what was finished and how it was verified
+**Verified:** `scripts/mvn.sh test` = 667 tests, 0 failures (DB-backed tests use database `visitor_tracker_test` on the dev Postgres server and skip when it is unreachable; `adobe/s3mock` test skips unless `S3_TEST_ENDPOINT` answers). Frontend: `npx vitest run` = 154 tests / 18 files, `npm run build` green. `scripts/e2e/modules-ui-backend.mjs` against the real stack = 53/53 PASS (invite -> set password -> login, lockout 423 + admin unlock, role walls, settings, rooms, lifecycle lists, WebP check-in, email log + resend, audit search + CSV). `scripts/e2e/ui-smoke.mjs` drives real Chrome with a fake camera: admin screens, camera check-in (with the room-in-use confirm), guard dashboard, interviewer dashboard, live removal on exit — all PASS (needs `playwright-core`, not a project dependency).
+**New backend:** `dashboard/DashboardController` (`GET /api/guard/interviews`, `GET /api/interviewer/interviews?scope=active|history`), `photo/S3ObjectStore` + `ObjectStoreConfig` (AWS SDK v2; `app.storage.*`), WebP via `com.twelvemonkeys.imageio:imageio-webp`.
+**Production bugs the new tests found and fixed:** (1) `AuthService.resetPassword` burned the one-time token when the new password was too weak (now one transaction); (2) `CheckInService` advisory lock covered only the phone, so two check-ins with different phones but the same email could both succeed (now locks phone + email); (3) `ROOM_CONFLICT_CONFIRMED` was audited even when the room was free; (4) `AuditController` action filter broke on spaces / empty items.
+**Known gaps / deviations (decide later):**
+- Photo object key is `photos/{uuid}.jpg` (spec says `photos/{yyyy}/{mm}/{uuid}.jpg`); no 30/min check-in rate limit; optimistic `STALE_VERSION` (FR-LC-9) not implemented (extend double-click is made safe by `expectedExtensionsUsed`); duplicate/room rules run before photo validation (a bad photo to an occupied room gives 409, not 415).
+- S3 adapter was verified against a mocked client and `adobe/s3mock`, NOT against MinIO / real AWS (MinIO images could not be pulled). The packaged fat jar was smoke-run on the local store; WebP inside the fat jar was exercised by the e2e (PASS).
+- Frontend: no Playwright/real-device camera test (only Chrome fake device); interviewer history uses Previous/Next (no total) and shows times in the browser time zone, filters by check-in date in the company zone; no virtualised list for 40+ guard cards; `GET /api/admin/users` is unpaged; settings PUT errors come back as one flattened message.
+- Still **not started**: Module 08 admin dashboard (KPIs / interview table / needs-review), 09 Reports, 11 Privacy/retention, Dockerfiles. The e2e scripts leave demo data behind in the dev DB (extra "Ivy Invitee" users, rooms named `Room <stamp>`).
 
 ## 0.2 Lessons learned (keep in mind for later modules)
 - Quartz job keys must be unique per due time (a job rescheduling itself under its own key gets deleted by Quartz at completion).
@@ -146,7 +159,7 @@ Then: `frontend/Dockerfile` (node build → nginx, proxy `/api` to `backend:8080
 ## 5. TODO — finish
 
 1. Update `docs/getting-started.md` with real, tested commands (currently describes a planned flow and says "nothing runs").
-2. Add a short "deviations from spec" note (JdbcClient not JPA; reconcile/EOD/retention use Spring `@Scheduled` not Quartz cron; local-disk object store, no S3 adapter yet; WebP uploads rejected; `app.time-scale` test hook; EOD closer is state-based).
+2. Add a short "deviations from spec" note (JdbcClient not JPA; reconcile/EOD/retention use Spring `@Scheduled` not Quartz cron; local-disk object store by default (S3 adapter available); `app.time-scale` test hook; EOD closer is state-based).
 3. Run everything: build, unit tests, e2e script, frontend `npm run build`; fix failures.
 4. Commit (message trailer: `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`), then push once the user has run `gh auth login`.
 
