@@ -121,7 +121,8 @@ Refusals come before the first byte as normal JSON errors: 400 (as above, plus `
 | POST | `/api/admin/candidates/{id}/erase` | A | Erase candidate now |
 | GET | `/api/admin/candidates/{id}/id-number` | A | Reveal ID number (audited) |
 | GET | `/api/admin/privacy/retention-status` | A | Purge status |
-| POST | `/api/admin/privacy/retention-run` | A | Run purge now / dry-run |
+| POST | `/api/admin/privacy/retention-run?dryRun=true\|false` | A | Run purge now / dry-run. Returns `{dryRun, candidatesDue, purged, failed, stoppedEarly, auditRows, orphanPhotos, dueRefs}`; 409 `RETENTION_RUNNING` if a run is in progress |
+| GET | `/api/admin/privacy/candidates?q=` | A | (extra) Find candidates for erasure/reveal by name, ref, position, phone or email (>= 2 chars, max 25; never returns contact details). Erase errors: 400 `REASON_REQUIRED`, 409 `CANDIDATE_INSIDE`, 409 `ALREADY_PURGED` |
 
 ## Operations
 | Method | Path | Role | Purpose |

@@ -13,6 +13,7 @@ import EmailLogPage from './pages/admin/EmailLogPage';
 import ReportsPage from './pages/admin/reports/ReportsPage';
 import RoomsPage from './pages/admin/RoomsPage';
 import SettingsPage from './pages/admin/SettingsPage';
+import PrivacyPage from './pages/admin/privacy/PrivacyPage';
 import UsersPage from './pages/admin/UsersPage';
 import CheckInPage from './pages/guard/CheckInPage';
 import GuardDashboardPage from './pages/guard/GuardDashboardPage';
@@ -55,6 +56,7 @@ export default function App() {
           <Route path="/admin/settings" element={<SettingsPage />} />
           <Route path="/admin/emails" element={<EmailLogPage />} />
           <Route path="/admin/audit" element={<AuditLogPage />} />
+          <Route path="/admin/privacy" element={<PrivacyPage />} />
         </Route>
       </Route>
       <Route path="*" element={<Home />} />

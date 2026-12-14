@@ -70,4 +70,16 @@ public class S3ObjectStore implements ObjectStore {
         } while (token != null);
         return keys;
     }
+
+    @Override
+    public List<Entry> listEntries() {
+        List<Entry> out = new ArrayList<>();
+        String token = null;
+        do {
+            ListObjectsV2Response page = s3.listObjectsV2(ListObjectsV2Request.builder().bucket(bucket).continuationToken(token).build());
+            for (S3Object o : page.contents()) out.add(new Entry(o.key(), o.lastModified()));
+            token = Boolean.TRUE.equals(page.isTruncated()) ? page.nextContinuationToken() : null;
+        } while (token != null);
+        return out;
+    }
 }

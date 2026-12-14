@@ -53,6 +53,7 @@ function EmailDetailDrawer({ id, onClose, onNotice }: { id: string; onClose: () 
     },
   });
   const d = detail.data;
+  const purged = !!d && d.subject === '(purged)' && !d.bodyText; // Module 11 blanked it: nothing left to send
 
   return (
     <Drawer anchor="right" open onClose={onClose} PaperProps={{ role: 'dialog', 'aria-label': 'Email details', sx: { width: { xs: '100%', sm: 560 }, p: 2 } }}>
@@ -68,8 +69,9 @@ function EmailDetailDrawer({ id, onClose, onNotice }: { id: string; onClose: () 
             <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
               <EmailStatusChip status={d.status} />
               <Chip size="small" variant="outlined" label={d.type} />
-              <Button variant="contained" startIcon={<ReplayIcon />} onClick={() => setConfirm(true)} sx={{ ...MIN_TARGET, ml: 'auto' }}>Resend</Button>
+              <Button variant="contained" startIcon={<ReplayIcon />} onClick={() => setConfirm(true)} disabled={purged} sx={{ ...MIN_TARGET, ml: 'auto' }}>Resend</Button>
             </Box>
+            {purged && <Alert severity="info">The recipient and content of this email were removed by the privacy retention rules, so it cannot be re-sent. Status and times are kept.</Alert>}
             <Box component="dl" sx={{ m: 0, display: 'grid', gridTemplateColumns: 'max-content 1fr', columnGap: 2, rowGap: 0.5, '& dt': { fontWeight: 700 }, '& dd': { m: 0, wordBreak: 'break-word' } }}>
               <dt>To</dt><dd>{d.to}</dd>
               {d.cc && <><dt>Cc</dt><dd>{d.cc}</dd></>}

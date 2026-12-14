@@ -52,4 +52,14 @@ public class LocalObjectStore implements ObjectStore {
             return s.filter(Files::isRegularFile).map(p -> root.relativize(p).toString().replace('\\', '/')).toList();
         } catch (IOException e) { throw new UncheckedIOException(e); }
     }
+
+    @Override public List<Entry> listEntries() {
+        try (Stream<Path> s = Files.walk(root)) {
+            return s.filter(Files::isRegularFile).map(p -> {
+                try {
+                    return new Entry(root.relativize(p).toString().replace('\\', '/'), Files.getLastModifiedTime(p).toInstant());
+                } catch (IOException e) { return new Entry(root.relativize(p).toString().replace('\\', '/'), null); }
+            }).toList();
+        } catch (IOException e) { throw new UncheckedIOException(e); }
+    }
 }

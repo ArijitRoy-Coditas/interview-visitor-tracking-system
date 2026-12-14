@@ -121,4 +121,12 @@ describe('EmailLogPage', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Next' }));
     await waitFor(() => expect(calls.some((c) => c.url.startsWith('/api/admin/emails?page=1&size=25'))).toBe(true));
   });
+
+  it('an email blanked by the retention job explains itself and cannot be re-sent', async () => {
+    mockFetch({ ...base(), 'GET /api/admin/emails/e1': () => ({ ...detail(), to: null, cc: null, subject: '(purged)', bodyText: null, lastError: null }) });
+    renderAdmin(<EmailLogPage />);
+    await userEvent.setup().click(await screen.findByText('Overtime: Asha Verma'));
+    expect(await screen.findByText(/removed by the privacy retention rules/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Resend' })).toBeDisabled();
+  });
 });

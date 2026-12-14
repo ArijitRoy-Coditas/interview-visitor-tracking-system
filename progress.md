@@ -17,7 +17,7 @@
 | **07 Realtime updates (SSE)** | **Complete for MVP** — see §0.3 |
 | **08 Dashboards** | **Complete for MVP**: Guard + Interviewer dashboards (session 5) and the Admin dashboard (session 6: KPI tiles, filterable/sortable interview table, needs-review, detail drawer with on-behalf acknowledge and force exit). See §0.5 |
 | **09 Reports and export** | **Complete for MVP**: summary / by-interviewer / by-room / by-position / by-day / response-times + CSV and XLSX export (streamed, audited, 50 000-row cap) + Admin Reports screen. See §0.6 |
-| 11 Privacy/retention | **Not started** (see §3 for the plan) |
+| **11 Privacy/retention** | **Complete for MVP** — see §0.7 |
 
 ### 0.1 Module 05 acceptance criteria (spec §12) — results
 | # | Criterion | Result |
@@ -102,6 +102,20 @@ Gaps: no `email.failed` e2e (needs a failing SMTP; audience unit-tested); idle-e
 | 5 | Interviewer/Guard get 403 | PASS (all 7 endpoints) |
 **Known gaps (decide later):** no Testcontainers (the DB tests use the dev Postgres like the others); the streaming memory test is the e2e under -Xmx192m, not a JUnit test; no async export / emailed link (spec Phase 3); the charts have native tooltips (`<title>`) but no crosshair; the line chart scrolls sideways on a phone instead of shrinking; `AuditLogPage` and the dashboard `FilterBar` still debounce free text with an effect on a debounced copy, which ignores "reset, then type the same text within 300 ms" (the Reports page was fixed, see `typed()` in `ReportsPage.tsx`); e2e scripts leave "E2E09 ..." / "UI09 ..." candidates behind in the dev DB.
 **Lessons:** `percentile_cont` needs `double precision` (cast `EXTRACT(EPOCH ...)::float8`, PG14+ returns numeric); an untyped bind parameter in `CASE WHEN ? IS NULL` fails ("could not determine data type"), cast it; a TanStack `placeholderData: p => p` keeps showing the previous result for a disabled query, so hide data explicitly when inputs are invalid; a sideways-scrolling table container needs `tabIndex=0` + `role="region"` + a label (axe `scrollable-region-focusable`); an e2e script that runs near midnight must take "today" from the company zone, not `toISOString()`; MUI tooltips open on keyboard focus only for real key presses, not for `element.focus()`.
+
+### 0.7 Session 8 — Module 11 Privacy and retention
+**Backend** (`com.coditas.visitortracker.privacy`): `RetentionService` (`findDue`, `purgeCandidate` in two steps: delete photo, then ONE transaction that blanks PII, sets `purged_at`, blanks related e-mails (recipients, subject, bodies, attempt texts; PENDING/SENDING become SUPERSEDED) and audits `DATA_PURGED` / `CANDIDATE_ERASED`; `run` in batches of 100, stops at the first error and reports; audit-log purge via `set_config('app.audit_purge','on',true)`; `status`), `RetentionJob` (state-based: a 60 s tick runs the nightly purge once per company-zone 02:00 boundary, read from the audit log, so it catches up after downtime), `OrphanPhotoSweeper` (photo objects without a candidate row, older than 24 h; `ObjectStore.listEntries()` adds ages, Local + S3 implement it), `PrivacyAdminController` (erase, audited ID-number reveal, retention-status, retention-run?dryRun, plus `GET /api/admin/privacy/candidates?q=` search used by the screen). `EmailAdminController.resend` refuses a purged mail (409 `EMAIL_PURGED`). Existing code already treated purged candidates correctly (cards "Purged", no photo URL, export "Purged", reports keep counting); tests now pin that.
+**Frontend:** `/admin/privacy` (nav "Privacy"): status panel, dry run, run with confirmation, search, erase with mandatory reason (>= 3 chars), ID-number reveal behind a warning, number removed from the DOM on close. Email log disables Resend for purged mails. `NoteDialog` got `minLength`.
+**Tests:** backend `RetentionServiceTest` (23), `PrivacyAdminControllerTest` (17), `IdNumberExposureTest` (3, source scan: only the privacy controller may call `decrypt`), `NoPersonalDataInLogsTest` (2). Frontend `PrivacyPage.test.tsx` (12) + 1 email-log test. Mutation-checked (cut-off off by one day, "still inside" guard removed, ciphertext kept, reveal not audited: each made a test fail; restored). E2E: `scripts/e2e/module11.mjs` ALL PASS on the real stack (incl. log scan with `E2E_BACKEND_LOG`), `scripts/e2e/ui-privacy.mjs` ALL PASS in real Chrome (axe WCAG A/AA = 0 violations on page, dialogs, phone; tablet/phone no sideways scroll). `scripts/restart-backend.sh` restarts the backend by PID.
+| # | Spec §12 criterion | Result |
+|---|---|---|
+| 1 | 91-day-old candidate: no photo, "Purged", no phone/email/ID after the run; still counted in reports | PASS (service test, e2e) |
+| 2 | Guard cannot get an exited candidate's photo | PASS (404; test + e2e) |
+| 3 | ID number unreadable in the DB; UI shows last 4 | PASS (raw column test + e2e; only the audited endpoint reveals it) |
+| 4 | No PII in logs during a full run | PASS (`NoPersonalDataInLogsTest` + e2e log scan) |
+| 5 | Photo URLs stop working without a session / after 60 s | PASS in the "authorised endpoint" form the spec allows: there are no signed or permanent URLs, only the session-bound `no-store` endpoint (401 without a session) |
+| 6 | Purge runs and erasures in the audit log with counts | PASS (`RETENTION_RUN` with counts, `DATA_PURGED`, `CANDIDATE_ERASED` with reason) |
+**Deviation:** the nightly job is a state-based minute tick, not a cron, because the company time zone is a database setting.
 
 ## 0.2 Lessons learned (keep in mind for later modules)
 - Quartz job keys must be unique per due time (a job rescheduling itself under its own key gets deleted by Quartz at completion).

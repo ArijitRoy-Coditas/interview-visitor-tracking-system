@@ -98,6 +98,11 @@ public class EmailAdminController {
     @PostMapping("/{id}/resend")
     @Transactional
     public Map<String, Object> resend(@PathVariable UUID id, @AuthenticationPrincipal AuthUser admin) {
+        // Module 11: the retention job / an erasure blanks recipients and bodies; there is nothing left to send.
+        Boolean blank = jdbc.sql("SELECT body_html IS NULL AND body_text IS NULL FROM email_outbox WHERE id = :id").param("id", id)
+                .query(Boolean.class).optional().orElseThrow(() -> ApiException.notFound("Email"));
+        if (Boolean.TRUE.equals(blank))
+            throw ApiException.conflict("EMAIL_PURGED", "This email's content was removed by the privacy retention rules and cannot be re-sent.");
         UUID copy = jdbc.sql("""
                 INSERT INTO email_outbox (type, interview_id, alert_id, to_address, cc_addresses, subject, body_html, body_text, status,
                                           idempotency_key, related_email_id)
