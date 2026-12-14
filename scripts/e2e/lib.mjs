@@ -111,3 +111,42 @@ export async function setup() {
   const rooms = (await admin.get('/api/lookups/rooms')).data;
   return { admin, guard, priya, interviewers, rooms, priyaId: interviewers.find((i) => /priya/i.test(i.name)).id };
 }
+
+// --- SSE client (Module 07): fetch streaming + minimal text/event-stream parser
+export async function openStream(client, { lastEventId } = {}) {
+  const ac = new AbortController();
+  const headers = { Cookie: client.cookieHeader(), Accept: 'text/event-stream' };
+  if (lastEventId !== undefined) headers['Last-Event-ID'] = String(lastEventId);
+  const res = await fetch(BASE + '/api/events/stream', { headers, signal: ac.signal });
+  const s = { status: res.status, headers: res.headers, events: [], pings: 0, ended: false, lastId: undefined, abort: () => ac.abort() };
+  if (res.status !== 200) return s;
+  s.at = (type, pred = () => true) => s.events.find((e) => e.type === type && pred(e.data));
+  s.waitFor = (type, pred = () => true, timeout = 8000) => waitFor(() => s.at(type, pred), { timeout, every: 50 });
+  (async () => {
+    const dec = new TextDecoder();
+    let buf = '';
+    try {
+      for await (const part of res.body) {
+        buf += dec.decode(part, { stream: true });
+        let i;
+        while ((i = buf.indexOf('\n\n')) >= 0) {
+          const block = buf.slice(0, i); buf = buf.slice(i + 2);
+          let id, type = 'message', data = '';
+          for (const line of block.split('\n')) {
+            if (line.startsWith(':')) s.pings++;
+            else if (line.startsWith('id:')) id = line.slice(3).trim();
+            else if (line.startsWith('event:')) type = line.slice(6).trim();
+            else if (line.startsWith('data:')) data += line.slice(5).trimStart();
+          }
+          if (type !== 'message' || data) {
+            if (id !== undefined) s.lastId = id;
+            let parsed = data; try { parsed = JSON.parse(data); } catch { /* keep raw */ }
+            s.events.push({ id, type, data: parsed, at: Date.now() });
+          }
+        }
+      }
+    } catch { /* aborted or dropped */ }
+    s.ended = true;
+  })();
+  return s;
+}

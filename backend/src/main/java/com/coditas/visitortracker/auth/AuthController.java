@@ -32,10 +32,12 @@ public class AuthController {
     private final RateLimiter limiter;
     private final AuditService audit;
     private final TransactionTemplate tx;
+    private final org.springframework.context.ApplicationEventPublisher events;
     private final SecurityContextRepository contextRepo = new HttpSessionSecurityContextRepository();
 
-    public AuthController(AuthService auth, SettingsService settings, RateLimiter limiter, AuditService audit, TransactionTemplate tx) {
-        this.auth = auth; this.settings = settings; this.limiter = limiter; this.audit = audit; this.tx = tx;
+    public AuthController(AuthService auth, SettingsService settings, RateLimiter limiter, AuditService audit, TransactionTemplate tx,
+                          org.springframework.context.ApplicationEventPublisher events) {
+        this.auth = auth; this.settings = settings; this.limiter = limiter; this.audit = audit; this.tx = tx; this.events = events;
     }
 
     public record LoginRequest(@NotBlank String email, @NotBlank String password) {}
@@ -81,7 +83,11 @@ public class AuthController {
     public Map<String, Object> logout(@AuthenticationPrincipal AuthUser user, HttpServletRequest req) {
         if (user != null) tx.executeWithoutResult(s -> audit.record(AuditAction.LOGOUT, Actor.user(user), "user", user.id(), null, null));
         HttpSession s = req.getSession(false);
-        if (s != null) s.invalidate();
+        if (s != null) {
+            String sid = s.getId();
+            s.invalidate();
+            events.publishEvent(new SessionEndedEvent(sid)); // closes this browser's live stream
+        }
         SecurityContextHolder.clearContext();
         return Map.of("loggedOut", true);
     }

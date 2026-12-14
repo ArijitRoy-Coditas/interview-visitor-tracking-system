@@ -1,6 +1,6 @@
 # Implementation Progress — pick up here
 
-> Last updated: 2026-12-14 (session 3). **Working method: one module spec per session**; a module is "complete" only when its backend runs, its tests pass, its frontend exists and its spec's acceptance criteria are ticked off.
+> Last updated: 2026-12-14 (session 4: Module 07). **Working method: one module spec per session**; a module is "complete" only when its backend runs, its tests pass, its frontend exists and its spec's acceptance criteria are ticked off.
 > Build: `scripts/mvn.sh -q -B -DskipTests package` is green. Docker infra (postgres :5434, mailpit :8025) is expected to be running.
 
 ## 0. Module status board
@@ -11,7 +11,8 @@
 | 01 Auth/users, 02 Settings/rooms, 06 Email, 10 Audit | Code written (session 1), exercised only indirectly by the Module 05 e2e (login, change-password, lockout not tested, invites not tested, settings not tested, email outbox works). **No module-specific tests, no frontend.** |
 | 04 Interview lifecycle | Backend written and exercised through Module 05 e2e (extend, exit, idempotent exit, terminated, access rules). **State-machine unit-test matrix not written; no frontend.** |
 | 03 Check-in & photo | Backend written and exercised (multipart check-in with PNG works). **No tests of its own (validation, duplicate rule, room rules, idempotency, photo re-encode); no camera UI; no S3 adapter; WebP rejected.** |
-| 07 Realtime (SSE), 08 Dashboards, 09 Reports, 11 Privacy/retention | **Not started** (see §3 for the plan). |
+| **07 Realtime updates (SSE)** | **Complete for MVP** — see §0.3 |
+| 08 Dashboards, 09 Reports, 11 Privacy/retention | **Not started** (see §3 for the plan). Module 08 can now consume the live hooks (§0.3). |
 
 ### 0.1 Module 05 acceptance criteria (spec §12) — results
 | # | Criterion | Result |
@@ -33,6 +34,20 @@ Tests: 29 backend unit tests (`mvn test`), 17 frontend tests (`npx vitest run`),
 - End-of-day close is a Spring `@Scheduled` state-based job (`EndOfDayCloser`), not a Quartz cron.
 - Not done: 100-simultaneous-deadlines load test; "kill the JVM inside a handler transaction" chaos test; Testcontainers/GreenMail integration tests (the e2e scripts against the real stack replace them); Admin "system health" screen (needs the Admin UI, Module 08); guard/interviewer dashboards that *use* `AlertStatus` (Module 08).
 - `app.time-scale` is a TEST-ONLY hook; `org.quartz.scheduler.idleWaitTime=1000` is required (see comment in application.yml) because triggers are stored inside a Spring transaction.
+
+### 0.3 Module 07 (Realtime / SSE) — done in session 4
+**Backend** (`com.coditas.visitortracker.realtime`): `SseController` (`GET /api/events/stream`, `SseEmitter(0L)`, `Last-Event-ID`, `X-Accel-Buffering: no`), `SseHub` (registry + ring buffer, per-subscriber bounded queue drained on virtual threads so publishing never blocks; slow/broken client dropped; max 5 streams/user, oldest closed), `EventRingBuffer` (1000 events; ids start at epoch-millis*1000 so an id from before a restart => `resync`), `Audience`/`AudienceMatcher`, `RealtimePublisher` (AFTER_COMMIT listeners for `InterviewEvent`/`AlertEvent`/`EmailFailedEvent`; payload is the current `InterviewCard` read at publish time; `interview.updated` coalesced per interview within 200 ms), `HeartbeatScheduler` (20 s comment + closes streams whose session no longer exists), `SessionClosedListener`. Auth additions: `SessionsRevokedEvent` (from `SessionRevoker`), `SessionEndedEvent` (from logout).
+**Frontend** (`frontend/src/live/`): `useLiveEvents` (EventSource, backoff 1s->30s only when the browser gives up, reload on resync/reconnect/tab visible, "offline" after 30 s + 15 s polling), `serverClock.ts` (`useServerClock`, `secondsUntil`), `liveCache.ts` (`patchCardList`, version-aware), `components/LiveIndicator.tsx`. **Convention for Module 08:** snapshot queries must use a key starting with `['live', ...]`; arrays of cards in such queries are patched automatically, an unknown card triggers a reload. Guard UI must hide `EXITED` cards itself. The hook is not mounted anywhere yet (no authenticated shell/dashboards).
+**Tests:** 27 new backend unit tests (`AudienceMatcherTest`, `EventRingBufferTest`, `SseHubTest`, `RealtimeMappingTest`; 56 total), 14 new frontend tests (31 total), e2e `scripts/e2e/module07.mjs` (needs the time-scale backend, ~60 s).
+| # | Spec §12 criterion | Result |
+|---|---|---|
+| 1 | Check-in visible to Guard + Interviewer < 1 s | PASS (e2e S1) |
+| 2 | Interviewer A never receives B's events | PASS (e2e S1/S3 + `SseHubTest`) |
+| 3 | Offline 2 min then back: correct without reload | PASS at protocol level (replay / `resync` e2e S3, hook tests for resync + polling); the Playwright browser offline/online test is **not** written |
+| 4 | Terminated reaches guard < 2 s | PASS (e2e S4) |
+| 5 | Deactivating a user closes the stream | PASS (e2e S7; logout too) |
+Gaps: no `email.failed` e2e (needs a failing SMTP; audience unit-tested); idle-expiry closing is done by the heartbeat sweep (<= 20 s), not e2e-tested; Phase-3 multi-instance `LISTEN/NOTIFY` (FR-RT-9) not built.
+**Lesson:** Spring Session's `SessionDeletedEvent` was NOT delivered to an `@EventListener` on logout here, so closing streams relies on our own events + the sweep, not the library event (the listener for it is kept, harmless).
 
 ## 0.2 Lessons learned (keep in mind for later modules)
 - Quartz job keys must be unique per due time (a job rescheduling itself under its own key gets deleted by Quartz at completion).
@@ -101,7 +116,7 @@ Specs are the source of truth: `requirement.md` and `modules/NN-*/spec.md`, plus
 - ID proof type enum used: `AADHAAR, PAN, PASSPORT, DRIVING_LICENCE, VOTER_ID, COMPANY_ID, OTHER` (frontend must match).
 - Check-in request has an extra required field `noticeAcknowledged: true` (not in the spec's sample JSON).
 
-**Step 5 — `realtime` (Module 07).** `SseController` `GET /api/events/stream` (`SseEmitter(0L)`, `Last-Event-ID` replay from 1000-event ring buffer else `resync` event, heartbeat comment every 20 s, max 5 streams/user, header `X-Accel-Buffering: no`), `SseHub`, `RealtimeEvent(id,type,payload,interviewerId,guards,admins)`, `RealtimePublisher` (AFTER_COMMIT listeners for the 3 event records → names `interview.created|updated|exited|terminated`, `alert.opened|reminder|escalated|exhausted|acknowledged`, `email.failed`; payload = `InterviewCard`; audience: GUARD/ADMIN all, INTERVIEWER only own).
+**Step 5 — `realtime` (Module 07) — DONE (session 4), original plan kept for reference.** `SseController` `GET /api/events/stream` (`SseEmitter(0L)`, `Last-Event-ID` replay from 1000-event ring buffer else `resync` event, heartbeat comment every 20 s, max 5 streams/user, header `X-Accel-Buffering: no`), `SseHub`, `RealtimeEvent(id,type,payload,interviewerId,guards,admins)`, `RealtimePublisher` (AFTER_COMMIT listeners for the 3 event records → names `interview.created|updated|exited|terminated`, `alert.opened|reminder|escalated|exhausted|acknowledged`, `email.failed`; payload = `InterviewCard`; audience: GUARD/ADMIN all, INTERVIEWER only own).
 
 **Step 6 — `dashboard` (Module 08)**: `GET /api/guard/dashboard`, `/api/interviewer/dashboard`, `/api/interviewer/history`, `/api/admin/dashboard` (KPIs), `/api/admin/interviews` (filters from,to,interviewerId,roomId,status,q,page,size,sort), `/api/admin/interviews/needs-review` (AUTO_CLOSED, ADMIN_FORCED, backdated, exhausted alerts, FAILED emails), `/api/admin/interviews/{id}` (adds phone/email/ID last4). Guard sort: TERMINATED, OVERTIME, EXTENDED, then least time left.
 
@@ -122,7 +137,7 @@ Specs are the source of truth: `requirement.md` and `modules/NN-*/spec.md`, plus
 
 Create `frontend/` (React 18 + TypeScript + Vite; deps: `react-router-dom`, `@tanstack/react-query`, `@mui/material`, `@mui/icons-material`, `@emotion/react`, `@emotion/styled`). Vite dev proxy `/api` → `http://localhost:8080`. API client must send `X-XSRF-TOKEN` (value of the `XSRF-TOKEN` cookie) on non-GET and `credentials: 'include'`.
 
-Screens (details in `modules/08-dashboards/spec.md`): Login, Change password, Set password (`/set-password/:token`), Forgot password; **Guard** dashboard (urgency-sorted cards, colour+icon+text status, `Countdown` from `deadlineAt` + server-clock offset, Extend with disabled-reason, Mark Exit with confirm, sticky red TERMINATED banner + optional sound) and **Check-in** form (`getUserMedia` camera → canvas → JPEG ≤1024 px, file-input fallback, `clientRequestId`, notice checkbox, room-conflict confirm); **Interviewer** dashboard (pending acks with Acknowledge, today, history, Start, "Candidate already left"); **Public Ack page** `/ack/:token` (GET preview, POST button, "Acknowledge all"); **Admin**: dashboard KPIs + interview table + drawer (timeline, alerts, emails, ack-on-behalf, force-exit), needs-review, users, rooms, settings, reports + export, audit log, email log (resend), system health, privacy tools. Shared: `useLiveEvents` (EventSource, backoff, resync on `resync`/visibilitychange, 15 s polling fallback), `useServerClock`, role-guarded router (`/api/auth/me`).
+Screens (details in `modules/08-dashboards/spec.md`): Login, Change password, Set password (`/set-password/:token`), Forgot password; **Guard** dashboard (urgency-sorted cards, colour+icon+text status, `Countdown` from `deadlineAt` + server-clock offset, Extend with disabled-reason, Mark Exit with confirm, sticky red TERMINATED banner + optional sound) and **Check-in** form (`getUserMedia` camera → canvas → JPEG ≤1024 px, file-input fallback, `clientRequestId`, notice checkbox, room-conflict confirm); **Interviewer** dashboard (pending acks with Acknowledge, today, history, Start, "Candidate already left"); **Public Ack page** `/ack/:token` (GET preview, POST button, "Acknowledge all"); **Admin**: dashboard KPIs + interview table + drawer (timeline, alerts, emails, ack-on-behalf, force-exit), needs-review, users, rooms, settings, reports + export, audit log, email log (resend), system health, privacy tools. Shared: `useLiveEvents`/`useServerClock` (DONE, session 4, `frontend/src/live/`), role-guarded router (`/api/auth/me`).
 
 Then: `frontend/Dockerfile` (node build → nginx, proxy `/api` to `backend:8080`, header `Permissions-Policy: camera=(self)`), `backend/Dockerfile` (multi-stage maven build → `eclipse-temurin:21-jre`).
 
