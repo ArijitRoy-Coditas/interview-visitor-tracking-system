@@ -1,0 +1,61 @@
+# Local infrastructure for the Interview Visitor Tracking System.
+#   docker compose up -d                  -> PostgreSQL + Mailpit only (run backend/frontend yourself)
+#   docker compose --profile full up -d --build   -> everything (app at http://localhost:8088)
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${DB_NAME:-visitor_tracker}
+      POSTGRES_USER: ${DB_USER:-visitor}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-visitor_dev_pw}
+    ports:
+      - "${DB_PORT:-5434}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-visitor} -d ${DB_NAME:-visitor_tracker}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  mailpit:            # fake SMTP server + web inbox: every alert email lands here in dev
+    image: axllent/mailpit:latest
+    ports:
+      - "${MAILPIT_SMTP_PORT:-1025}:1025"
+      - "${MAILPIT_UI_PORT:-8025}:8025"
+
+  backend:
+    profiles: ["full"]
+    build: ./backend
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/${DB_NAME:-visitor_tracker}
+      DB_USER: ${DB_USER:-visitor}
+      DB_PASSWORD: ${DB_PASSWORD:-visitor_dev_pw}
+      MAIL_HOST: mailpit
+      MAIL_PORT: 1025
+      APP_BASE_URL: ${APP_BASE_URL:-http://localhost:8088}
+      APP_PHOTO_DIR: /data/photos
+      APP_ENCRYPTION_KEY: ${APP_ENCRYPTION_KEY:-ZGV2LW9ubHktMzItYnl0ZS1rZXktY2hhbmdlLW1lISE=}
+      APP_ACK_TOKEN_SECRET: ${APP_ACK_TOKEN_SECRET:-dev-only-ack-secret-change-me}
+      APP_BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-admin@example.com}
+      APP_BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-ChangeMe-Admin-123}
+      APP_BOOTSTRAP_SEED_DEMO: ${SEED_DEMO:-true}
+    volumes:
+      - photos:/data/photos
+    ports:
+      - "8080:8080"
+
+  frontend:
+    profiles: ["full"]
+    build: ./frontend
+    depends_on:
+      - backend
+    ports:
+      - "8088:80"
+
+volumes:
+  pgdata:
+  photos:

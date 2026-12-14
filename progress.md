@@ -1,0 +1,109 @@
+# Implementation Progress — pick up here
+
+> Last updated: 2026-12-14 (end of session 2). Development was **stopped deliberately** at ~50% context, as requested.
+> **State: `scripts/mvn.sh -q -B -DskipTests package` is GREEN** and the app boots against Postgres (Flyway V001-V003 apply, Spring context starts). Steps 0-4 below are done and compiled, but **nothing has been exercised through HTTP yet** (no users exist until Step 9 BootstrapRunner is written). Next session: do Step 9 (bootstrap) early so you can smoke-test, then Steps 5-8, 10.
+
+Specs are the source of truth: `requirement.md` and `modules/NN-*/spec.md`, plus `docs/api-reference.md`, `docs/database-schema.md`, `docs/architecture.md`, `docs/testing-strategy.md`.
+
+---
+
+## 1. Environment facts (this machine)
+
+| Item | Fact |
+|---|---|
+| Java | Only a Java 21 **runtime** (no `javac`). Maven is not installed. |
+| Build backend | Use `scripts/mvn.sh <args>` (runs `maven:3.9-eclipse-temurin-21` in Docker with `--network host`; container DNS does not work without host networking). Example: `scripts/mvn.sh -q -B -DskipTests package`. Maven cache: `~/.m2`. Dependencies are already downloaded. |
+| Run backend (tip) | Stop it by PID (`ss -ltnp | grep 8080`), **not** `pkill -f visitor-tracker.jar` — that pattern also matches the calling shell and kills the tool call. |
+| Run backend | After build: `java -jar backend/target/visitor-tracker.jar` (host Java 21 runtime is enough). If `ImageIO` fails in headless mode, run it in a `eclipse-temurin:21-jre` container with `--network host`. |
+| Node | v20.20 / npm 10.8 available on host (frontend can be built locally). |
+| Docker infra (already running) | `docker compose up -d` started **postgres** (host port **5434**, db/user `visitor_tracker`/`visitor`, password `visitor_dev_pw`) and **mailpit** (SMTP 1025, web UI http://localhost:8025). Host ports 5432/5433 are used by other projects — do not touch them or the `neo4j` container. |
+| GitHub | `gh` is **not logged in**; repo not created, nothing pushed. User must run `gh auth login`, then: `gh repo create interview-visitor-tracking-system --private --source=. --remote=origin --push`. |
+| Git | Session 2 ended with a second local commit containing all compiled backend code. Frontend does not exist yet. |
+
+---
+
+## 2. DONE so far (compiles; HTTP behaviour not yet exercised)
+
+### Infrastructure / config
+- `docker-compose.yml` (postgres, mailpit; `--profile full` adds `backend` + `frontend` services that reference `./backend` and `./frontend` Dockerfiles that **do not exist yet**).
+- `.env.example`, `.gitignore`, `scripts/mvn.sh`.
+- `backend/pom.xml` (Spring Boot 3.3.5, Java 21; web, security, jdbc, validation, quartz, mail, thymeleaf, actuator, spring-session-jdbc, flyway, commons-csv, poi-ooxml). **No JPA** — data access is `JdbcClient` (deviation from spec text, which said JPA/jOOQ).
+- `backend/src/main/resources/application.yml` (all `app.*` properties incl. `app.time-scale`, a TEST-ONLY factor: `30` makes "1 minute" last 2 s).
+- Flyway migrations: `V001__schema.sql` (all tables, audit append-only trigger), `V002__quartz.sql` (extracted from quartz-2.3.2 jar, DROPs removed), `V003__spring_session.sql`.
+- `templates/email/generic.html` (Thymeleaf email layout).
+
+### Java (package `com.coditas.visitortracker`, under `backend/src/main/java/...`)
+| Package | Files written |
+|---|---|
+| (root) | `VisitorTrackerApplication` |
+| `common` | `AppProperties`, `TimeScale`, `ClockConfig`, `Db` (OffsetDateTime helpers — pgjdbc cannot bind `Instant`, always use `Db.ts()`), `ApiException`, `GlobalExceptionHandler`, `RequestContext` (+filter), `RateLimiter`, `Texts`, `Hashing` |
+| `common.events` | `InterviewEvent`, `AlertEvent`, `EmailFailedEvent` (published via `ApplicationEventPublisher`; listeners must be `@TransactionalEventListener(AFTER_COMMIT, fallbackExecution=true)`) |
+| `user` | `Role`, `UserRow`, `UserRepository`, `UserTokenService`, `PasswordPolicy`, `UserAdminService`, `UserAdminController` (+ `/api/lookups/interviewers`) |
+| `auth` | `AuthUser`, `CurrentUser`, `SecurityConfig` (cookie session, CSRF cookie `XSRF-TOKEN`, role rules), `SessionPolicyFilter` (12 h absolute + must-change-password gate), `SessionRevoker`, `AuthService` (lockout 5 tries/15 min, forgot/reset), `AuthController` |
+| `settings` | `SettingKey`, `Settings`, `SettingsService`, `SettingsController` |
+| `room` | `RoomController` (admin CRUD + `/api/lookups/rooms`) |
+| `audit` | `Actor`, `AuditAction`, `AuditService`, `AuditController` (search + CSV export), `TimelineService` |
+| `notification` | `EmailContent`, `EmailTemplateService`, `OutgoingEmail`, `SendResult`, `EmailSender`, `SmtpEmailSender`, `LoggingEmailSender`, `RetryPolicy`, `OutboxService`, `OutboxWorker`, `EmailAdminController` |
+| `interview` | `InterviewStatus`, `Interview`, `InterviewRepository`, `InterviewStateMachine` (pure), `InterviewCommandService` (createCheckedIn, start, autoStart, extend, exit, forceExit, autoClose, setLeftFlag), `EndOfDayCloser` |
+| `alert` | `OvertimeAlert`, `AckTokenService` (token = HMAC(secret, alertId); hash stored), `AlertNotifier` (all alert emails), `AlertService` (open, recordReminder, markExhausted, closeAlert, acknowledge, queries), **`AlertController`** (public `GET/POST /api/public/acks/{token}` with state + `{all:true}`; `POST /api/interviews/{id}/acknowledge`; `POST /api/admin/alerts/{id}/acknowledge`; `GET /api/interviews/{id}/alerts`) |
+| `report` | `CsvSafe` only (formula-injection guard) |
+| `timer` (Step 1) | `TimerService` (only class touching Quartz; groups `deadline`/`reminder`/`autostart`; AFTER_COMMIT listeners for `InterviewEvent`/`AlertEvent`, each `REQUIRES_NEW`), `TimerJob`, `handler/DeadlineHandler`, `handler/ReminderHandler`, `handler/AutoStartHandler`, `ReconcileService` (`@Scheduled` + on `ApplicationReadyEvent`; repairs overdue deadlines/reminders/auto-starts, re-creates missing triggers, audits `TIMER_RECONCILED`), `TimerController` (`GET /api/admin/system/timers`), `TimerHealthIndicator` |
+| `interview` (Step 3) | + `InterviewAccess` (Guard only non-exited, Interviewer own, Admin all; else 404), `InterviewCard` record, `InterviewCardService` (`find/get/query(where, params, tail)` — one SQL join incl. current-cycle alert; `canExtend` + `extendBlockedReason`; purged -> "Purged"), `InterviewController` (get, timeline, start, extend, exit, left-flag, admin force-exit; role checks in controller) |
+| `checkin`, `photo`, `privacy` (Step 4) | `CheckInRequest`, `CheckInService` (idempotent by `clientRequestId`, duplicate phone/email rule, room WARN/BLOCK, advisory lock per phone, photo stored first and deleted on failure, ID number AES-GCM encrypted + last4), `CheckInController` (`POST /api/guard/check-ins`, multipart `data`+`photo`, 201 -> `InterviewCard`), `PhotoService` (magic bytes, <=3 MB, header-size bomb guard, resize <=1024, re-encode JPEG), `ObjectStore`/`LocalObjectStore`, `PhotoController` (`GET /api/interviews/{id}/photo`, `no-store`), `privacy/FieldEncryptor` (fails at startup if key is not base64 32 bytes — covers that part of Step 9) |
+
+---
+
+## 3. TODO — remaining backend (in this order)
+
+**Steps 0-4 are DONE (compiled).** Things written but still **unverified at runtime** — check these first when you smoke-test:
+- `TimerService` schedules from AFTER_COMMIT listeners inside `REQUIRES_NEW` transactions (Spring's `LocalDataSourceJobStore` only commits Quartz rows when a Spring tx is active). Verify rows appear in `qrtz_triggers` after a check-in, and that a deadline fires (use `APP_TIME_SCALE=30`).
+- `InterviewCardService` SQL (aliases `i,c,r,u,a`) and `AlertController.summary` SQL; `CheckInService` advisory-lock query (`pg_advisory_xact_lock(hashtext(:p))` via `.query().listOfRows()`).
+- `@Valid @RequestPart("data")` JSON part in `CheckInController` (the client must send `data` with content-type `application/json`).
+- `terminated_at` is set to the **deadline** (not "now") in `DeadlineHandler`; Quartz grace/reconcile use `app.reconcile-grace-ms`.
+- ID proof type enum used: `AADHAAR, PAN, PASSPORT, DRIVING_LICENCE, VOTER_ID, COMPANY_ID, OTHER` (frontend must match).
+- Check-in request has an extra required field `noticeAcknowledged: true` (not in the spec's sample JSON).
+
+**Do next, early: Step 9 (BootstrapRunner)** — without it there is no user to log in with.
+
+**Step 5 — `realtime` (Module 07).** `SseController` `GET /api/events/stream` (`SseEmitter(0L)`, `Last-Event-ID` replay from 1000-event ring buffer else `resync` event, heartbeat comment every 20 s, max 5 streams/user, header `X-Accel-Buffering: no`), `SseHub`, `RealtimeEvent(id,type,payload,interviewerId,guards,admins)`, `RealtimePublisher` (AFTER_COMMIT listeners for the 3 event records → names `interview.created|updated|exited|terminated`, `alert.opened|reminder|escalated|exhausted|acknowledged`, `email.failed`; payload = `InterviewCard`; audience: GUARD/ADMIN all, INTERVIEWER only own).
+
+**Step 6 — `dashboard` (Module 08)**: `GET /api/guard/dashboard`, `/api/interviewer/dashboard`, `/api/interviewer/history`, `/api/admin/dashboard` (KPIs), `/api/admin/interviews` (filters from,to,interviewerId,roomId,status,q,page,size,sort), `/api/admin/interviews/needs-review` (AUTO_CLOSED, ADMIN_FORCED, backdated, exhausted alerts, FAILED emails), `/api/admin/interviews/{id}` (adds phone/email/ID last4). Guard sort: TERMINATED, OVERTIME, EXTENDED, then least time left.
+
+**Step 7 — `report` (Module 09)**: `ReportQueryService` + endpoints `summary|by-interviewer|by-room|by-day|response-times`, `ExportService` CSV (commons-csv, UTF-8 BOM) + XLSX (POI `SXSSFWorkbook`), exclude contact details unless `includeContact=true` (audited `EXPORT_CREATED`), 50 000-row cap, definitions per spec §4.
+
+**Step 8 — `privacy` (Module 11)**: `RetentionService` (purge candidates whose interview exited before `now - retention_days`: delete photo, blank PII, `purged_at`, blank related email bodies/recipients; audit `DATA_PURGED`; audit-log purge uses `SELECT set_config('app.audit_purge','on',true)`), `RetentionJob` (`@Scheduled` daily 02:00 company tz), orphan photo sweeper, `PrivacyAdminController` (`erase`, `id-number` reveal audited, `retention-status`, `retention-run?dryRun`).
+
+**Step 9 — Bootstrap**: `BootstrapRunner` (`ApplicationRunner`): if `users` empty create the Admin from `app.bootstrap.*`; if `app.bootstrap.seed-demo` also create demo guard + 2 interviewers (`must_change_password=false`, documented DEV passwords) + 4 rooms. (Encryption-key length validation already lives in `FieldEncryptor`.) Admin password must satisfy `PasswordPolicy`.
+
+**Step 10 — tests & verification**
+- Unit tests (JUnit): `InterviewStateMachine` full status×command matrix, `RetryPolicy`, `SettingKey.validate`, `CsvSafe`, `AckTokenService`, `FieldEncryptor`, `PasswordPolicy`.
+- `scripts/e2e.mjs` (Node 20 `fetch`, manual cookie jar + `X-XSRF-TOKEN` header from the `XSRF-TOKEN` cookie): start backend with `APP_TIME_SCALE=30 APP_RECONCILE_INTERVAL_MS=3000 APP_RECONCILE_GRACE_MS=1500`; scenarios S1–S5, S8, S10, S12, S13, S17 from `docs/testing-strategy.md`; read emails from Mailpit API `http://localhost:8025/api/v1/messages`.
+- Also verify: restart-mid-timer (kill the JVM during an alert, restart, exactly one catch-up reminder), role matrix (every endpoint × 3 roles).
+
+---
+
+## 4. TODO — frontend (nothing written yet)
+
+Create `frontend/` (React 18 + TypeScript + Vite; deps: `react-router-dom`, `@tanstack/react-query`, `@mui/material`, `@mui/icons-material`, `@emotion/react`, `@emotion/styled`). Vite dev proxy `/api` → `http://localhost:8080`. API client must send `X-XSRF-TOKEN` (value of the `XSRF-TOKEN` cookie) on non-GET and `credentials: 'include'`.
+
+Screens (details in `modules/08-dashboards/spec.md`): Login, Change password, Set password (`/set-password/:token`), Forgot password; **Guard** dashboard (urgency-sorted cards, colour+icon+text status, `Countdown` from `deadlineAt` + server-clock offset, Extend with disabled-reason, Mark Exit with confirm, sticky red TERMINATED banner + optional sound) and **Check-in** form (`getUserMedia` camera → canvas → JPEG ≤1024 px, file-input fallback, `clientRequestId`, notice checkbox, room-conflict confirm); **Interviewer** dashboard (pending acks with Acknowledge, today, history, Start, "Candidate already left"); **Public Ack page** `/ack/:token` (GET preview, POST button, "Acknowledge all"); **Admin**: dashboard KPIs + interview table + drawer (timeline, alerts, emails, ack-on-behalf, force-exit), needs-review, users, rooms, settings, reports + export, audit log, email log (resend), system health, privacy tools. Shared: `useLiveEvents` (EventSource, backoff, resync on `resync`/visibilitychange, 15 s polling fallback), `useServerClock`, role-guarded router (`/api/auth/me`).
+
+Then: `frontend/Dockerfile` (node build → nginx, proxy `/api` to `backend:8080`, header `Permissions-Policy: camera=(self)`), `backend/Dockerfile` (multi-stage maven build → `eclipse-temurin:21-jre`).
+
+---
+
+## 5. TODO — finish
+
+1. Update `docs/getting-started.md` with real, tested commands (currently describes a planned flow and says "nothing runs").
+2. Add a short "deviations from spec" note (JdbcClient not JPA; reconcile/EOD/retention use Spring `@Scheduled` not Quartz cron; local-disk object store, no S3 adapter yet; WebP uploads rejected; `app.time-scale` test hook; EOD closer is state-based).
+3. Run everything: build, unit tests, e2e script, frontend `npm run build`; fix failures.
+4. Commit (message trailer: `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`), then push once the user has run `gh auth login`.
+
+## 6. Design contracts to keep consistent
+
+- All state changes: lock interview row (`InterviewRepository.lock`) **first**, alert second (same order everywhere) to avoid deadlocks.
+- Every write that matters calls `AuditService` in the same transaction; events are published inside the transaction and acted on after commit.
+- Emails are only queued through `OutboxService.enqueue(type, idempotencyKey, to, cc, interviewId, alertId, EmailContent)`; keys already used: `alert:{id}:initial|reminder:{n}|escalation|exhausted|admin-initial`, `iv:{id}:terminated|terminated-admin`, `fallback:{emailId}`, `invite:*`, `reset:*`.
+- Time: store UTC `timestamptz`; deadlines use `TimeScale` (`scale.minutes(..)`, `scale.seconds(..)`); never `Instant.now()` — inject `Clock`.
+- Roles: GUARD = check-in/extend/exit; INTERVIEWER = own data + acknowledge; ADMIN = read everything + users/rooms/settings/reports/audit/privacy + ack-on-behalf + force-exit.
+- Defaults and ranges of settings live in `SettingKey`; `max_extensions=0` ⇒ first deadline terminates directly.

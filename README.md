@@ -24,7 +24,8 @@ Plan and specifications for a web app that tracks every interview candidate from
 | 10 | Audit log | [modules/10-audit-log](modules/10-audit-log/spec.md) |
 | 11 | Privacy, security, retention | [modules/11-privacy-and-retention](modules/11-privacy-and-retention/spec.md) |
 
-4. Cross-cutting: [database schema](docs/database-schema.md) · [API reference](docs/api-reference.md) · [edge cases](docs/edge-cases.md) · [build plan & estimates](docs/build-plan.md) · [testing strategy](docs/testing-strategy.md)
+4. [`docs/getting-started.md`](docs/getting-started.md) — how the system will be started (planned; nothing runs yet) and whether the database is connected (it isn't).
+5. Cross-cutting: [database schema](docs/database-schema.md) · [API reference](docs/api-reference.md) · [edge cases](docs/edge-cases.md) · [build plan & estimates](docs/build-plan.md) · [testing strategy](docs/testing-strategy.md)
 
 ## The system in one paragraph
 

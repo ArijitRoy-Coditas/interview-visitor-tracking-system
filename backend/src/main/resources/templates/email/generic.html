@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head>
+<body style="margin:0;padding:0;background:#f3f4f6;font-family:Arial,Helvetica,sans-serif;color:#111827;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f3f4f6;padding:24px 0;">
+    <tr><td align="center">
+      <table role="presentation" width="560" cellspacing="0" cellpadding="0" style="background:#ffffff;border-radius:8px;overflow:hidden;max-width:96%;">
+        <tr><td style="background:#1e3a8a;color:#ffffff;padding:16px 24px;font-size:14px;letter-spacing:.5px;">INTERVIEW VISITOR TRACKER</td></tr>
+        <tr><td style="padding:24px;">
+          <h1 style="font-size:20px;margin:0 0 16px 0;" th:text="${heading}">Heading</h1>
+          <p style="font-size:15px;line-height:1.5;margin:0 0 12px 0;" th:each="l : ${lines}" th:text="${l}">Line</p>
+          <table role="presentation" cellspacing="0" cellpadding="6" style="margin:12px 0 20px 0;font-size:14px;" th:if="${!#lists.isEmpty(facts)}">
+            <tr th:each="f : ${facts}">
+              <td style="color:#6b7280;padding-right:16px;" th:text="${f[0]}">Label</td>
+              <td style="font-weight:bold;" th:text="${f[1]}">Value</td>
+            </tr>
+          </table>
+          <div th:if="${buttonUrl != null}" style="margin:20px 0;">
+            <a th:href="${buttonUrl}" th:text="${buttonLabel}"
+               style="display:inline-block;background:#1d4ed8;color:#ffffff;text-decoration:none;padding:14px 28px;border-radius:6px;font-size:16px;font-weight:bold;">Open</a>
+          </div>
+          <p th:if="${buttonUrl != null}" style="font-size:12px;color:#6b7280;word-break:break-all;margin:0 0 8px 0;">
+            If the button does not work, copy this link: <span th:text="${buttonUrl}">link</span></p>
+          <p th:if="${footer != null}" style="font-size:12px;color:#6b7280;margin:16px 0 0 0;" th:text="${footer}">Footer</p>
+        </td></tr>
+      </table>
+    </td></tr>
+  </table>
+</body>
+</html>

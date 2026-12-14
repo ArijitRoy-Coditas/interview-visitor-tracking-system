@@ -1,0 +1,71 @@
+# --- Secrets and local config (never commit) ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.jks
+secrets/
+application-local.yml
+application-local.properties
+
+# --- Java / Maven / Gradle ---
+backend/target/
+target/
+.gradle/
+build/
+*.class
+*.jar
+*.war
+hs_err_pid*
+
+# --- Node / React (Vite) ---
+node_modules/
+frontend/dist/
+dist/
+.vite/
+coverage/
+*.tsbuildinfo
+npm-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# --- Test output ---
+playwright-report/
+test-results/
+.nyc_output/
+
+# --- Docker / local infrastructure data ---
+docker-compose.override.yml
+.data/
+pgdata/
+minio-data/
+
+# --- Uploaded candidate data (personal data must never reach Git) ---
+photos/
+uploads/
+exports/
+*.csv
+*.xlsx
+*.dump
+*.sql.gz
+
+# --- Logs ---
+logs/
+*.log
+
+# --- IDE / OS ---
+.idea/
+*.iml
+.vscode/
+.classpath
+.project
+.settings/
+.DS_Store
+Thumbs.db
+*.swp
+
+# --- Claude Code / tooling ---
+.claude/settings.local.json
+graphify-out/
