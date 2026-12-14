@@ -114,7 +114,8 @@ function EmailDetailDrawer({ id, onClose, onNotice }: { id: string; onClose: () 
 export default function EmailLogPage() {
   const [params, setParams] = useSearchParams();
   const interviewId = params.get('interviewId') ?? '';
-  const [status, setStatus] = useState('');
+  // a link such as /admin/emails?status=FAILED (the dashboard tile) pre-selects the filter; anything unknown is ignored
+  const [status, setStatus] = useState(() => (['PENDING', 'SENDING', 'SENT', 'FAILED', 'SUPERSEDED'].includes(params.get('status') ?? '') ? (params.get('status') as string) : ''));
   const [type, setType] = useState('');
   const [search, setSearch] = useState('');
   const q = useDebounced(search.trim());

@@ -26,6 +26,9 @@ const errors = [];
 ap.on('pageerror', (e) => errors.push(String(e)));
 ap.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
 await login(ap, 'admin@example.com', 'Strong-Pass-98765x');
+await ap.waitForURL('**/admin');
+await ap.getByRole('heading', { name: 'Dashboard' }).waitFor();   // Module 08: the Admin home is the dashboard
+await ap.getByRole('link', { name: 'Users' }).click();
 await ap.waitForURL('**/admin/users');
 await ap.getByRole('heading', { name: /users/i }).first().waitFor();
 await ap.waitForTimeout(800);

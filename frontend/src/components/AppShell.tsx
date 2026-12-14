@@ -13,6 +13,7 @@ export const NAV: Record<Role, NavItem[]> = {
   GUARD: [{ to: '/guard', label: 'Inside now' }, { to: '/guard/check-in', label: 'New check-in' }],
   INTERVIEWER: [{ to: '/interviewer', label: 'My candidates' }],
   ADMIN: [
+    { to: '/admin', label: 'Dashboard' },
     { to: '/admin/users', label: 'Users' },
     { to: '/admin/rooms', label: 'Rooms' },
     { to: '/admin/settings', label: 'Settings' },

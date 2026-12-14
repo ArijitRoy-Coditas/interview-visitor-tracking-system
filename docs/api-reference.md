@@ -80,13 +80,14 @@ Legend — **G** = GUARD, **I** = INTERVIEWER, **A** = ADMIN, *own* = only recor
 ## Dashboards — Module 08
 | Method | Path | Role | Purpose |
 |--------|------|------|---------|
-| GET | `/api/guard/dashboard` | G | Active interviews + counters |
-| GET | `/api/interviewer/dashboard` | I | Own pending acks + today |
-| GET | `/api/interviewer/history` | I | Own history |
-| GET | `/api/admin/dashboard` | A | KPI tiles |
-| GET | `/api/admin/interviews` | A | Search/filter/page all interviews |
-| GET | `/api/admin/interviews/needs-review` | A | Items needing attention |
-| GET | `/api/admin/interviews/{id}` | A | Full detail |
+| GET | `/api/guard/interviews` | G, A | Everyone still inside as `InterviewCard[]`, most urgent first (the spec's `/api/guard/dashboard`; counters are computed by the client) |
+| GET | `/api/interviewer/interviews?scope=active\|history` | I | Own interviews as `{items,total}`; `history` takes `from,to` (check-in dates, company zone), `page,size` and is newest exit first (the spec's `/api/interviewer/dashboard` and `/history`) |
+| GET | `/api/admin/dashboard` | A | KPI tiles: `insideNow` (not exited), `overtime` (status OVERTIME, same as the Guard counter), `terminated`, `checkInsToday` (company-zone day), `emailsFailed` (FAILED in the last 7 days that no later re-send has resolved), `unacknowledgedAlerts` (OPEN alerts of interviews not exited), `serverNow` |
+| GET | `/api/admin/interviews` | A | `{items: InterviewCard[], total, page, size}`. Filters (all optional, ANDed): `from,to` check-in dates inclusive in the company zone, `interviewerId`, `roomId`, `status` (comma list, case-insensitive), `q` (name, reference or position; `%` and `_` are literal). `sort=field,asc\|desc` with field one of `checkedInAt` (default, desc), `ref`, `candidate`, `interviewer`, `room`, `status` (urgency order); `page` (0-based), `size` (default 25, max 100). Unknown status or sort: 400 `BAD_STATUS` / `BAD_SORT` |
+| GET | `/api/admin/interviews/needs-review` | A | `{items: {card, reasons[]}[], total, page, size}`: interviews checked in during the last `days` (default 7, 1-90) that were `AUTO_CLOSED` or `ADMIN_FORCED`, had a back-dated exit, an alert nobody answered (`exhausted_at`), or an unresolved FAILED email. `reasons` is any of `AUTO_CLOSED, ADMIN_FORCED, BACKDATED_EXIT, ALERT_EXHAUSTED, EMAIL_FAILED`. Newest check-in first |
+| GET | `/api/admin/interviews/{id}` | A | `{card, candidate{phone,email,idProofType,idProofLast4,purged}, checkedInBy, exitedBy, exitNote, extensions[], alerts[], emails[]}`. Never the ID number or its ciphertext. The drawer adds `GET /api/interviews/{id}/timeline` and the photo URL from `card.photoUrl` |
+
+The drawer's two Admin actions are the existing `POST /api/admin/alerts/{alertId}/acknowledge` and `POST /api/admin/interviews/{id}/force-exit`, both with a mandatory `{note}`.
 
 ## Reports and export — Module 09
 | Method | Path | Role | Purpose |

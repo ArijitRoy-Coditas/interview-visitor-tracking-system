@@ -34,6 +34,18 @@ describe('EmailLogPage', () => {
     expect(link).toHaveAttribute('href', '/admin/audit?ref=IV-2026-0007');
   });
 
+  it('a link with ?status=FAILED opens with that filter applied; an unknown status is ignored', async () => {
+    const calls = mockFetch(base());
+    const first = renderAdmin(<EmailLogPage />, '/admin/emails?status=FAILED');
+    await screen.findByText('ivan@x.io');
+    expect(calls.some((c) => c.url === '/api/admin/emails?page=0&size=25&status=FAILED')).toBe(true);
+    first.unmount();
+    const calls2 = mockFetch(base());
+    renderAdmin(<EmailLogPage />, '/admin/emails?status=DROP%20TABLE');
+    await screen.findByText('ivan@x.io');
+    expect(calls2.some((c) => c.url === '/api/admin/emails?page=0&size=25')).toBe(true);
+  });
+
   it('status, type and text filters are sent as query parameters', async () => {
     const calls = mockFetch(base());
     renderAdmin(<EmailLogPage />);
