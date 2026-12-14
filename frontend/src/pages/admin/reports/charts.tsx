@@ -60,7 +60,7 @@ export interface Series { name: string; values: number[]; dashed?: boolean; colo
 
 /** Lines over a date axis, one point per day. Every point has a tooltip; the legend names each series by colour AND line style. */
 export function LineChart({ label, dates, series }: { label: string; dates: string[]; series: Series[] }) {
-  const W = 640, H = 220, L = 36, R = 12, T = 12, B = 28;
+  const W = 960, H = 260, L = 40, R = 16, T = 12, B = 30;
   const top = niceMax(Math.max(0, ...series.flatMap((s) => s.values)));
   const x = (i: number) => L + (dates.length <= 1 ? (W - L - R) / 2 : (i / (dates.length - 1)) * (W - L - R));
   const y = (v: number) => T + (1 - v / top) * (H - T - B);
@@ -69,7 +69,9 @@ export function LineChart({ label, dates, series }: { label: string; dates: stri
   if (series.every((s) => s.values.every((v) => v === 0))) return <Typography color="text.secondary">No data in this range.</Typography>;
   return (
     <Box>
-      <Box component="svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label} sx={{ width: '100%', height: 'auto', maxHeight: 280, display: 'block' }}>
+      {/* on a phone the chart keeps a readable size and scrolls sideways; the scroll area is a labelled region reachable by keyboard */}
+      <Box tabIndex={0} role="region" aria-label={`Chart: ${label}`} sx={{ overflowX: 'auto' }}>
+      <Box component="svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label} sx={{ width: '100%', minWidth: 560, height: 'auto', display: 'block' }}>
         {ticks.map((t) => (
           <g key={t}>
             <line x1={L} x2={W - R} y1={y(t)} y2={y(t)} stroke="#d0d5dd" strokeWidth={t === 0 ? 1.5 : 1} />
@@ -81,12 +83,13 @@ export function LineChart({ label, dates, series }: { label: string; dates: stri
           <g key={s.name}>
             <polyline fill="none" stroke={s.color} strokeWidth={2} strokeDasharray={s.dashed ? '6 4' : undefined} strokeLinejoin="round" points={s.values.map((v, i) => `${x(i)},${y(v)}`).join(' ')} />
             {s.values.map((v, i) => (
-              <circle key={dates[i]} cx={x(i)} cy={y(v)} r={dates.length > 60 ? 3 : 6} fill={dates.length > 31 ? 'transparent' : s.color} stroke={dates.length > 31 ? 'none' : '#fff'} strokeWidth={2} pointerEvents="all">
+              <circle key={dates[i]} cx={x(i)} cy={y(v)} r={dates.length > 60 ? 3 : 4} fill={dates.length > 31 ? 'transparent' : s.color} stroke={dates.length > 31 ? 'none' : '#fff'} strokeWidth={2} pointerEvents="all">
                 <title>{`${dates[i]} · ${s.name}: ${v}`}</title>
               </circle>
             ))}
           </g>
         ))}
+      </Box>
       </Box>
       <Box component="ul" aria-label="Legend" sx={{ listStyle: 'none', m: 0, mt: 1, p: 0, display: 'flex', gap: 3, flexWrap: 'wrap' }}>
         {series.map((s) => (

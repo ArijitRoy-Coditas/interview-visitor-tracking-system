@@ -10,6 +10,7 @@ import SetPasswordPage from './pages/SetPasswordPage';
 import AuditLogPage from './pages/admin/AuditLogPage';
 import AdminDashboardPage from './pages/admin/dashboard/AdminDashboardPage';
 import EmailLogPage from './pages/admin/EmailLogPage';
+import ReportsPage from './pages/admin/reports/ReportsPage';
 import RoomsPage from './pages/admin/RoomsPage';
 import SettingsPage from './pages/admin/SettingsPage';
 import UsersPage from './pages/admin/UsersPage';
@@ -49,6 +50,7 @@ export default function App() {
         <Route element={<AppShell />}>
           <Route path="/admin" element={<AdminDashboardPage />} />
           <Route path="/admin/users" element={<UsersPage />} />
+          <Route path="/admin/reports" element={<ReportsPage />} />
           <Route path="/admin/rooms" element={<RoomsPage />} />
           <Route path="/admin/settings" element={<SettingsPage />} />
           <Route path="/admin/emails" element={<EmailLogPage />} />

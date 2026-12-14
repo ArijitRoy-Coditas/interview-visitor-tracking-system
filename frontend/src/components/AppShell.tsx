@@ -14,6 +14,7 @@ export const NAV: Record<Role, NavItem[]> = {
   INTERVIEWER: [{ to: '/interviewer', label: 'My candidates' }],
   ADMIN: [
     { to: '/admin', label: 'Dashboard' },
+    { to: '/admin/reports', label: 'Reports' },
     { to: '/admin/users', label: 'Users' },
     { to: '/admin/rooms', label: 'Rooms' },
     { to: '/admin/settings', label: 'Settings' },

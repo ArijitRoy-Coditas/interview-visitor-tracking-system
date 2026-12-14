@@ -90,14 +90,24 @@ Legend — **G** = GUARD, **I** = INTERVIEWER, **A** = ADMIN, *own* = only recor
 The drawer's two Admin actions are the existing `POST /api/admin/alerts/{alertId}/acknowledge` and `POST /api/admin/interviews/{id}/force-exit`, both with a mandatory `{note}`.
 
 ## Reports and export — Module 09
-| Method | Path | Role | Purpose |
-|--------|------|------|---------|
-| GET | `/api/admin/reports/summary` | A | Averages and counts |
-| GET | `/api/admin/reports/by-interviewer` | A | Per interviewer |
-| GET | `/api/admin/reports/by-room` | A | Per room |
-| GET | `/api/admin/reports/by-day` | A | Time series |
-| GET | `/api/admin/reports/response-times` | A | Acknowledgement times |
-| GET | `/api/admin/exports/interviews` | A | CSV/XLSX download |
+All endpoints are Admin only (Guard/Interviewer 403, anonymous 401) and answer with `Cache-Control: no-store`. They share one set of filter parameters:
+`from`, `to` (**required**, ISO dates, inclusive check-in days in the company time zone, at most 366 days), and optional `interviewerId`, `roomId`, `status` (comma list, as in the dashboard), `position` (case-insensitive "contains"; `%` and `_` are literal). Errors: 400 `RANGE_REQUIRED`, `BAD_RANGE` (to before from), `RANGE_TOO_LONG`, `BAD_STATUS`.
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| GET | `/api/admin/reports/summary` | `{range{from,to,timeZone,days}, stats, extensionUsage[{extensions,interviews}], peakHours[24]}` (check-ins per company-zone hour) |
+| GET | `/api/admin/reports/by-interviewer` | `{range, dimension, rows[{id,label,stats}]}`, most interviews first |
+| GET | `/api/admin/reports/by-room` | same shape, per room |
+| GET | `/api/admin/reports/by-position` | same shape, per position (not in the spec's list; the user stories ask for it). Free text, grouped case-insensitively, `id` absent |
+| GET | `/api/admin/reports/by-day` | `{range, points[{date,stats}]}`: one point per company-zone day of the range, days without check-ins included (zero interviews, no averages) |
+| GET | `/api/admin/reports/response-times` | `{range, alerts, acknowledged, unanswered, escalations, avgSeconds, medianSeconds, p90Seconds, byEmailLink, byDashboard, byAdminOnBehalf}` |
+| GET | `/api/admin/exports/interviews` | File download. `format=csv\|xlsx` (default csv), `includeContact=true\|false` (default false) plus the filters |
+
+**`stats`** (durations in seconds; a number that cannot be computed is *absent*, never 0 - the UI shows a dash; percentages are 0-100 with one decimal):
+`interviews` (checked in inside the range), `open` (not exited), `exited`, `normalExits` (exit_type NORMAL and not back-dated), `excluded` (= exited - normalExits: auto-closed, admin-forced and back-dated exits = the dashboard's "needs review" exits), `avgDurationSeconds` / `medianDurationSeconds` / `p90DurationSeconds` (exited_at - checked_in_at over `normalExits` only), `overtime` / `overtimePct` (overtime_started_at set; % of all interviews), `terminated` / `terminatedPct`, `alerts`, `acknowledged`, `unanswered` (exhausted_at set), `escalations` (escalated_at set), `avgAckSeconds` (acknowledged_at - opened_at over acknowledged alerts, all ack methods). Alerts are those of the interviews in the range.
+
+**Export.** Columns: Ref, Candidate, Position, Interviewer, Room, [Phone, Email only with `includeContact=true`], Check-in, Exit, Duration (min), Status at exit, Extensions used, Overtime started, Terminated (Yes/No), Ack time (s), Exit type, Current status. Times are company-zone local time (the zone is in the column title; in XLSX they are real date cells). Duration is shown for every exited interview (check `Exit type` to filter the odd ones out); an interview still inside has no exit/duration and `Current status` says so. `Ack time (s)` = the first acknowledged alert of the interview. A purged candidate shows "Purged" with blank contact. The ID number and the photo are never exported. CSV: UTF-8 with BOM, CRLF; every text cell starting with `= + - @ TAB CR` gets a leading `'` (XLSX too); numbers are real numbers. Rows are read through a database cursor (fetch size 500) and written as they come (XLSX via a streaming workbook), so memory stays flat. Response headers: `Content-Disposition: attachment; filename="interviews_<from>_to_<to>.<ext>"`, `Cache-Control: no-store`, `X-Export-Rows`.
+Refusals come before the first byte as normal JSON errors: 400 (as above, plus `BAD_FORMAT`) and **413 `EXPORT_TOO_LARGE`** over 50 000 rows (message says to narrow the filter). Every export that starts is audited as `EXPORT_CREATED` (`details`: kind, format, rows, includeContact, filters); a refused one is not.
 
 ## Audit — Module 10
 | Method | Path | Role | Purpose |

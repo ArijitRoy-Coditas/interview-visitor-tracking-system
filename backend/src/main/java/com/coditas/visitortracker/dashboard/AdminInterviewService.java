@@ -121,7 +121,7 @@ public class AdminInterviewService {
         return new Where(w.toString(), p);
     }
 
-    static List<String> parseStatuses(String csv) {
+    public static List<String> parseStatuses(String csv) {
         if (csv == null) return List.of();
         List<String> out = new ArrayList<>();
         for (String s : Arrays.stream(csv.split(",")).map(String::trim).filter(x -> !x.isEmpty()).toList()) {
