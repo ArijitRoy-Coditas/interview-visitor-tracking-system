@@ -1,7 +1,45 @@
 # Implementation Progress — pick up here
 
-> Last updated: 2026-12-14 (end of session 2). Development was **stopped deliberately** at ~50% context, as requested.
-> **State: `scripts/mvn.sh -q -B -DskipTests package` is GREEN** and the app boots against Postgres (Flyway V001-V003 apply, Spring context starts). Steps 0-4 below are done and compiled, but **nothing has been exercised through HTTP yet** (no users exist until Step 9 BootstrapRunner is written). Next session: do Step 9 (bootstrap) early so you can smoke-test, then Steps 5-8, 10.
+> Last updated: 2026-12-14 (session 3). **Working method: one module spec per session**; a module is "complete" only when its backend runs, its tests pass, its frontend exists and its spec's acceptance criteria are ticked off.
+> Build: `scripts/mvn.sh -q -B -DskipTests package` is green. Docker infra (postgres :5434, mailpit :8025) is expected to be running.
+
+## 0. Module status board
+
+| Module | Status |
+|---|---|
+| **05 Timers, alerts, acknowledgement** | **Complete for MVP** — see §0.1 (a few documented deviations/gaps) |
+| 01 Auth/users, 02 Settings/rooms, 06 Email, 10 Audit | Code written (session 1), exercised only indirectly by the Module 05 e2e (login, change-password, lockout not tested, invites not tested, settings not tested, email outbox works). **No module-specific tests, no frontend.** |
+| 04 Interview lifecycle | Backend written and exercised through Module 05 e2e (extend, exit, idempotent exit, terminated, access rules). **State-machine unit-test matrix not written; no frontend.** |
+| 03 Check-in & photo | Backend written and exercised (multipart check-in with PNG works). **No tests of its own (validation, duplicate rule, room rules, idempotency, photo re-encode); no camera UI; no S3 adapter; WebP rejected.** |
+| 07 Realtime (SSE), 08 Dashboards, 09 Reports, 11 Privacy/retention | **Not started** (see §3 for the plan). |
+
+### 0.1 Module 05 acceptance criteria (spec §12) — results
+| # | Criterion | Result |
+|---|---|---|
+| 1 | Alert email within 5 s of deadline, no browser open | PASS (`scripts/e2e/module05.mjs`, S1) |
+| 2 | Reminders 1..5, escalation at #3, exhausted after last interval, each exactly once | PASS (S1) |
+| 3 | Acknowledging stops further reminders | PASS (S2) |
+| 4 | Kill app mid-alert / before deadline, restart later: one alert, one catch-up reminder, no duplicates | PASS (`scripts/e2e/module05-restart.mjs`, scenarios A and B) |
+| 5 | After the final extension: TERMINATED, exactly one "must leave" email (+ admin FYI), no alert cycle | PASS (S1b) |
+| 6 | Replaying a job twice: no duplicate email / state change | PASS at unit level (`DeadlineHandlerTest`, `ReminderHandlerTest`); not e2e |
+| 7 | Mail-scanner GET does not acknowledge | PASS (S1 + `AckPage.test.tsx`) |
+
+Also verified: acknowledge-all, admin-on-behalf (note required), dashboard acknowledge, outdated/exited/terminated link states, unknown token -> 404, role checks (guard 403 on ack/admin endpoints, other interviewer 404), inactive interviewer => Admin emailed at first alert, `emailFailed` flag on the guard card, metrics (`/actuator/metrics/alerts_opened|reminders_sent|timers_overdue_count`, Admin only), health.
+Tests: 29 backend unit tests (`mvn test`), 17 frontend tests (`npx vitest run`), 3 e2e scripts in `scripts/e2e/` (`module05.mjs`, `module05-restart.mjs`, `module05-extras.mjs`; shared `lib.mjs`).
+
+**Module 05 known gaps / deviations (decide later):**
+- Quartz does not retry a failed job; the 30 s (configurable) reconcile loop is the retry. Handler exceptions are logged and counted in `handler_errors`.
+- Reconcile does not use `FOR UPDATE SKIP LOCKED`; safety comes from row locks + idempotent handlers.
+- End-of-day close is a Spring `@Scheduled` state-based job (`EndOfDayCloser`), not a Quartz cron.
+- Not done: 100-simultaneous-deadlines load test; "kill the JVM inside a handler transaction" chaos test; Testcontainers/GreenMail integration tests (the e2e scripts against the real stack replace them); Admin "system health" screen (needs the Admin UI, Module 08); guard/interviewer dashboards that *use* `AlertStatus` (Module 08).
+- `app.time-scale` is a TEST-ONLY hook; `org.quartz.scheduler.idleWaitTime=1000` is required (see comment in application.yml) because triggers are stored inside a Spring transaction.
+
+## 0.2 Lessons learned (keep in mind for later modules)
+- Quartz job keys must be unique per due time (a job rescheduling itself under its own key gets deleted by Quartz at completion).
+- Anything scheduled in Quartz inside a Spring tx only becomes visible at commit; `idleWaitTime` must be short.
+- The shell has an unrelated `ADMIN_PASSWORD` env var: e2e scripts use `E2E_ADMIN_*` names. Admin password policy rejects passwords containing the email name ("admin").
+- `scripts/e2e/*.mjs` print PASS/FAIL lines; run with backend started via `APP_TIME_SCALE=30 APP_RECONCILE_INTERVAL_MS=3000 APP_RECONCILE_GRACE_MS=1500 APP_BOOTSTRAP_SEED_DEMO=true` (`module05-restart.mjs` starts/kills its own backend; stop other backends on :8080 first). Never `pkill -f visitor-tracker.jar` (kills the calling shell); kill by PID.
+- Demo accounts (seed-demo, DEV ONLY): guard@example.com, priya@example.com, rahul@example.com, password `Demo-Pass-12345`; admin@example.com initial `ChangeMe-Admin-123` (must change at first login; the e2e lib changes it to `Strong-Pass-98765x`).
 
 Specs are the source of truth: `requirement.md` and `modules/NN-*/spec.md`, plus `docs/api-reference.md`, `docs/database-schema.md`, `docs/architecture.md`, `docs/testing-strategy.md`.
 
@@ -22,7 +60,7 @@ Specs are the source of truth: `requirement.md` and `modules/NN-*/spec.md`, plus
 
 ---
 
-## 2. DONE so far (compiles; HTTP behaviour not yet exercised)
+## 2. DONE so far (compiles; Module 05 paths verified end to end, others only as exercised by its e2e)
 
 ### Infrastructure / config
 - `docker-compose.yml` (postgres, mailpit; `--profile full` adds `backend` + `frontend` services that reference `./backend` and `./frontend` Dockerfiles that **do not exist yet**).
@@ -55,15 +93,13 @@ Specs are the source of truth: `requirement.md` and `modules/NN-*/spec.md`, plus
 
 ## 3. TODO — remaining backend (in this order)
 
-**Steps 0-4 are DONE (compiled).** Things written but still **unverified at runtime** — check these first when you smoke-test:
+**Steps 0-4 are DONE and were exercised by the Module 05 e2e** (Quartz persistence after commit, card/ack SQL, the multipart check-in with `data` JSON part + PNG photo all work). Facts to remember about them:
 - `TimerService` schedules from AFTER_COMMIT listeners inside `REQUIRES_NEW` transactions (Spring's `LocalDataSourceJobStore` only commits Quartz rows when a Spring tx is active). Verify rows appear in `qrtz_triggers` after a check-in, and that a deadline fires (use `APP_TIME_SCALE=30`).
 - `InterviewCardService` SQL (aliases `i,c,r,u,a`) and `AlertController.summary` SQL; `CheckInService` advisory-lock query (`pg_advisory_xact_lock(hashtext(:p))` via `.query().listOfRows()`).
 - `@Valid @RequestPart("data")` JSON part in `CheckInController` (the client must send `data` with content-type `application/json`).
 - `terminated_at` is set to the **deadline** (not "now") in `DeadlineHandler`; Quartz grace/reconcile use `app.reconcile-grace-ms`.
 - ID proof type enum used: `AADHAAR, PAN, PASSPORT, DRIVING_LICENCE, VOTER_ID, COMPANY_ID, OTHER` (frontend must match).
 - Check-in request has an extra required field `noticeAcknowledged: true` (not in the spec's sample JSON).
-
-**Do next, early: Step 9 (BootstrapRunner)** — without it there is no user to log in with.
 
 **Step 5 — `realtime` (Module 07).** `SseController` `GET /api/events/stream` (`SseEmitter(0L)`, `Last-Event-ID` replay from 1000-event ring buffer else `resync` event, heartbeat comment every 20 s, max 5 streams/user, header `X-Accel-Buffering: no`), `SseHub`, `RealtimeEvent(id,type,payload,interviewerId,guards,admins)`, `RealtimePublisher` (AFTER_COMMIT listeners for the 3 event records → names `interview.created|updated|exited|terminated`, `alert.opened|reminder|escalated|exhausted|acknowledged`, `email.failed`; payload = `InterviewCard`; audience: GUARD/ADMIN all, INTERVIEWER only own).
 
@@ -73,7 +109,7 @@ Specs are the source of truth: `requirement.md` and `modules/NN-*/spec.md`, plus
 
 **Step 8 — `privacy` (Module 11)**: `RetentionService` (purge candidates whose interview exited before `now - retention_days`: delete photo, blank PII, `purged_at`, blank related email bodies/recipients; audit `DATA_PURGED`; audit-log purge uses `SELECT set_config('app.audit_purge','on',true)`), `RetentionJob` (`@Scheduled` daily 02:00 company tz), orphan photo sweeper, `PrivacyAdminController` (`erase`, `id-number` reveal audited, `retention-status`, `retention-run?dryRun`).
 
-**Step 9 — Bootstrap**: `BootstrapRunner` (`ApplicationRunner`): if `users` empty create the Admin from `app.bootstrap.*`; if `app.bootstrap.seed-demo` also create demo guard + 2 interviewers (`must_change_password=false`, documented DEV passwords) + 4 rooms. (Encryption-key length validation already lives in `FieldEncryptor`.) Admin password must satisfy `PasswordPolicy`.
+**Step 9 — Bootstrap (DONE in session 3: `bootstrap/BootstrapRunner`)**: `BootstrapRunner` (`ApplicationRunner`): if `users` empty create the Admin from `app.bootstrap.*`; if `app.bootstrap.seed-demo` also create demo guard + 2 interviewers (`must_change_password=false`, documented DEV passwords) + 4 rooms. (Encryption-key length validation already lives in `FieldEncryptor`.) Admin password must satisfy `PasswordPolicy`.
 
 **Step 10 — tests & verification**
 - Unit tests (JUnit): `InterviewStateMachine` full status×command matrix, `RetryPolicy`, `SettingKey.validate`, `CsvSafe`, `AckTokenService`, `FieldEncryptor`, `PasswordPolicy`.
@@ -82,7 +118,7 @@ Specs are the source of truth: `requirement.md` and `modules/NN-*/spec.md`, plus
 
 ---
 
-## 4. TODO — frontend (nothing written yet)
+## 4. TODO — frontend (started: `frontend/` Vite+React+TS scaffold with `api.ts` (cookie+CSRF), `pages/AckPage.tsx` (public acknowledge page), `components/AlertStatus.tsx`; `npm run build` + 17 vitest tests green. Everything else below is still to do.)
 
 Create `frontend/` (React 18 + TypeScript + Vite; deps: `react-router-dom`, `@tanstack/react-query`, `@mui/material`, `@mui/icons-material`, `@emotion/react`, `@emotion/styled`). Vite dev proxy `/api` → `http://localhost:8080`. API client must send `X-XSRF-TOKEN` (value of the `XSRF-TOKEN` cookie) on non-GET and `credentials: 'include'`.
 

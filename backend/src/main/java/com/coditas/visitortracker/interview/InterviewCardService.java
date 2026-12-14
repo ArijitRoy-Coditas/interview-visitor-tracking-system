@@ -18,7 +18,8 @@ public class InterviewCardService {
     private static final String SELECT = """
             SELECT i.*, c.full_name, c.purged_at, c.photo_key, r.name AS room_name, u.name AS interviewer_name,
                    a.id AS a_id, a.status AS a_status, a.opened_at AS a_opened, a.reminders_sent AS a_sent, a.max_reminders AS a_max,
-                   a.escalated_at AS a_esc, a.exhausted_at AS a_exh, a.acknowledged_at AS a_ack, a.ack_method AS a_method
+                   a.escalated_at AS a_esc, a.exhausted_at AS a_exh, a.acknowledged_at AS a_ack, a.ack_method AS a_method,
+                   EXISTS (SELECT 1 FROM email_outbox o WHERE o.alert_id = a.id AND o.status = 'FAILED' AND o.type IN ('OVERTIME_ALERT','OVERTIME_REMINDER')) AS a_email_failed
             FROM interviews i
             JOIN candidates c ON c.id = i.candidate_id
             JOIN rooms r ON r.id = i.room_id
@@ -51,7 +52,7 @@ public class InterviewCardService {
             UUID alertId = Db.uuid(rs, "a_id");
             InterviewCard.AlertInfo alert = alertId == null ? null : new InterviewCard.AlertInfo(alertId, rs.getString("a_status"),
                     Db.instant(rs, "a_opened"), rs.getInt("a_sent"), rs.getInt("a_max"), Db.instant(rs, "a_esc"),
-                    Db.instant(rs, "a_exh"), Db.instant(rs, "a_ack"), rs.getString("a_method"));
+                    Db.instant(rs, "a_exh"), Db.instant(rs, "a_ack"), rs.getString("a_method"), rs.getBoolean("a_email_failed"));
             boolean acked = alert != null && "ACKNOWLEDGED".equals(alert.status());
             boolean can = st == InterviewStatus.OVERTIME && acked && used < max;
             String reason = null;

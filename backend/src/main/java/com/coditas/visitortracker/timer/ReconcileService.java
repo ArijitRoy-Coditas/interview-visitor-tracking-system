@@ -142,7 +142,7 @@ public class ReconcileService {
     }
 
     /** Overdue = should have fired more than the grace period ago and still hasn't. */
-    public Map<String, Object> overdueCounts() {
+    public Map<String, Integer> overdueCounts() {
         Instant cutoff = clock.instant().minus(Duration.ofMillis(props.reconcileGraceMs()));
         int dl = jdbc.sql("SELECT count(*) FROM interviews WHERE status IN ('CHECKED_IN','IN_INTERVIEW','EXTENDED') AND deadline_at < :t")
                 .param("t", Db.ts(cutoff)).query(Integer.class).single();

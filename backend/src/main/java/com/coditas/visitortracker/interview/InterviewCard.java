@@ -12,5 +12,6 @@ public record InterviewCard(UUID id, String ref, String candidateName, String po
                             AlertInfo alert, String photoUrl, Instant serverNow, long version) {
 
     public record AlertInfo(UUID id, String status, Instant openedAt, int remindersSent, int maxReminders, Instant escalatedAt,
-                            Instant exhaustedAt, Instant acknowledgedAt, String ackMethod) {}
+                            Instant exhaustedAt, Instant acknowledgedAt, String ackMethod,
+                           boolean emailFailed) {}
 }

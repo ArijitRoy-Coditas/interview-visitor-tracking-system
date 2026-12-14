@@ -17,6 +17,7 @@ public class TimerJob extends QuartzJobBean {
     @Autowired private DeadlineHandler deadline;
     @Autowired private ReminderHandler reminder;
     @Autowired private AutoStartHandler autoStart;
+    @Autowired private TimerMetrics metrics;
 
     @Override
     protected void executeInternal(JobExecutionContext ctx) {
@@ -31,6 +32,7 @@ public class TimerJob extends QuartzJobBean {
                 default -> log.warn("Unknown timer kind {}", kind);
             }
         } catch (Exception e) {
+            metrics.handlerError();
             log.error("Timer {} {} failed; the reconcile loop will retry", kind, id, e);
         }
     }

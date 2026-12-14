@@ -33,6 +33,10 @@ spring:
       org.quartz.jobStore.driverDelegateClass: org.quartz.impl.jdbcjobstore.PostgreSQLDelegate
       org.quartz.jobStore.misfireThreshold: 60000
       org.quartz.threadPool.threadCount: 10
+      # Triggers are stored inside a Spring transaction and become visible only at commit. Quartz is signalled at store
+      # time, finds nothing yet, and would then sleep for idleWaitTime (default 30 s). Keep it short so a trigger that
+      # was committed a moment later is picked up within ~1 s (Quartz does not allow less than 1000 ms).
+      org.quartz.scheduler.idleWaitTime: 1000
   servlet:
     multipart:
       max-file-size: 4MB
@@ -55,7 +59,7 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,prometheus
+        include: health,metrics
   endpoint:
     health:
       show-details: when-authorized

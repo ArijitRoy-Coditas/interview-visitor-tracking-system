@@ -22,7 +22,7 @@ public class TimerHealthIndicator implements HealthIndicator {
     public Health health() {
         String state = timers.schedulerState();
         var last = reconcile.last();
-        boolean stale = last != null && Duration.between(last.at(), clock.instant()).toMillis() > props.reconcileIntervalMs() * 4;
+        boolean stale = last != null && Duration.between(last.at(), clock.instant()).compareTo(Duration.ofMinutes(2)) > 0;
         Health.Builder b = "RUNNING".equals(state) && !stale ? Health.up() : Health.down();
         return b.withDetail("scheduler", state).withDetail("lastReconcile", last == null ? "pending" : last.at().toString()).build();
     }
