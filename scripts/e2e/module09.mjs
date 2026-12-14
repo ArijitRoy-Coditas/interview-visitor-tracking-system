@@ -86,7 +86,7 @@ const evil = rows.find((r) => r[1]?.includes(`E2E09 click ${stamp}`));
 check('=HYPERLINK(...) arrives as text with a leading quote', !!evil && evil[1].startsWith(`'=HYPERLINK(`), evil?.[1]);
 const plain = rows.find((r) => r[1] === `E2E09 Plain ${stamp}`);
 check('the exited interview has a duration and exit type NORMAL', !!plain && plain[head.indexOf('Duration (min)')] !== '' && plain[head.indexOf('Exit type')] === 'NORMAL', plain?.join('|'));
-check('an interview still inside has no exit and no duration', rows.find((r) => r[1]?.includes('Zoë'))?.[head.indexOf('Duration (min)')] === '');
+check('an interview still inside has no exit and no duration', rows.find((r) => r[1]?.includes(`Zoë Müller ${stamp}`))?.[head.indexOf('Duration (min)')] === '');
 ({ res, bytes } = await download({ ...f, includeContact: 'true' }));
 text = bytes.toString('utf8').slice(1); rows = parseCsv(text);
 check('includeContact=true adds Phone and Email columns with values', rows[0].includes('Phone') && rows[0].includes('Email') && /@example\.org/.test(text));

@@ -1,7 +1,8 @@
 # Implementation Progress — pick up here
 
-> Last updated: 2026-12-15 (session 7: Module 09 Reports and export; session 6: Module 08 Admin dashboard; session 5: tests and screens for modules 01-04, 06, 10). **Working method: one module spec per session**; a module is "complete" only when its backend runs, its tests pass, its frontend exists and its spec's acceptance criteria are ticked off.
-> Build: `scripts/mvn.sh -q -B -DskipTests package` is green. Docker infra (postgres :5434, mailpit :8025) is expected to be running.
+> Last updated: 2026-12-15 (session 8: Module 11, System health screen, Dockerfiles, README, final run; session 7: Module 09 Reports and export; session 6: Module 08 Admin dashboard; session 5: tests and screens for modules 01-04, 06, 10). **Working method: one module spec per session**; a module is "complete" only when its backend runs, its tests pass, its frontend exists and its spec's acceptance criteria are ticked off.
+> Build: `scripts/mvn.sh -q -B -DskipTests package` is green. Docker infra (postgres :5434, mailpit :8025) is expected to be running (`docker compose up -d`).
+> **STATUS: ALL MODULES COMPLETE (01-11) + System health screen + Dockerfiles + README.** What is still open: see §7.
 
 ## 0. Module status board
 
@@ -18,6 +19,8 @@
 | **08 Dashboards** | **Complete for MVP**: Guard + Interviewer dashboards (session 5) and the Admin dashboard (session 6: KPI tiles, filterable/sortable interview table, needs-review, detail drawer with on-behalf acknowledge and force exit). See §0.5 |
 | **09 Reports and export** | **Complete for MVP**: summary / by-interviewer / by-room / by-position / by-day / response-times + CSV and XLSX export (streamed, audited, 50 000-row cap) + Admin Reports screen. See §0.6 |
 | **11 Privacy/retention** | **Complete for MVP** — see §0.7 |
+| **System health screen** (gap from Module 05) | **Done** (session 8): `/admin/health`, see §0.8 |
+| **Dockerfiles + full-stack compose, README** | **Done** (session 8), see §0.8 |
 
 ### 0.1 Module 05 acceptance criteria (spec §12) — results
 | # | Criterion | Result |
@@ -117,6 +120,24 @@ Gaps: no `email.failed` e2e (needs a failing SMTP; audience unit-tested); idle-e
 | 6 | Purge runs and erasures in the audit log with counts | PASS (`RETENTION_RUN` with counts, `DATA_PURGED`, `CANDIDATE_ERASED` with reason) |
 **Deviation:** the nightly job is a state-based minute tick, not a cron, because the company time zone is a database setting.
 
+### 0.8 Session 8 (continued) — System health screen, Dockerfiles, README
+**System health** (`frontend/src/pages/admin/health/SystemHealthPage.tsx`, route `/admin/health`, nav "System health"): four panels (overall status + components from `/actuator/health`, a 503 body is shown not treated as an error; timers/scheduler from `/api/admin/system/timers` with an overdue warning; the Module 05 counters `alerts_opened, reminders_sent, escalations, alerts_exhausted, handler_errors, timers_overdue_count` from `/actuator/metrics/*`; email outbox counts from `/api/admin/emails/stats` with a FAILED link). Each panel fails alone; refresh button + 15 s auto refresh. Vite proxies `/actuator`. 8 vitest tests, mutation-checked; `scripts/e2e/ui-system-health.mjs` drives real Chrome (axe, tablet, phone).
+**Docker** (`backend/Dockerfile`, `frontend/Dockerfile`, `frontend/nginx.conf.template`, compose `--profile full`): multi-stage Maven -> `eclipse-temurin:21-jre` (non-root, headless, `/data/photos` volume, healthcheck); node build -> nginx with `/api` and `/actuator` proxy, SSE location with `proxy_buffering off` + 1 h read timeout, `Permissions-Policy: camera=(self)`. Builds use `network: host` (container DNS on this machine). **Kaspersky (kesl) on this machine hangs host->container TCP on common container ports (80, 8080, 8088 ...)**, so inside the containers the backend listens on 8081 and nginx on 8089; published ports are still 8080 and 8088. No BuildKit here (legacy builder, layer cache only). First build 7m47s, cached rebuild ~10 s. Verified through nginx: login, SSE open > 45 s with heartbeats and a live event, check-in with photo (201, photo 200), invite email in Mailpit, `Permissions-Policy` header. README walked through literally with a throwaway compose project and a fresh database (`-p vtcheck`, other infra ports): admin first login with `ChangeMe-Admin-123` -> 403 `PASSWORD_CHANGE_REQUIRED` until the password is changed, demo guard/interviewers/rooms, check-in, SSE, photo, mail all work. Note: `docker compose --profile full down` also removes the postgres and mailpit containers (not the volumes); run `docker compose up -d` again for developer mode.
+**Lessons:** Playwright `getByRole('listitem')` can see 0 items while a list refetches, so poll on the list text; axe run while a MUI dialog is still fading in reports a false contrast failure on its title (wait ~600 ms); an erased candidate's name becomes "Purged", so it stops matching a name search (search by ref); `vitest` under heavy CPU load (load avg 17) times out random tests, run with `--poolOptions.threads.minThreads=1 --poolOptions.threads.maxThreads=3`; audit rows get `occurred_at = now()` from the DB, so "has the scheduled run happened" is read from `details.ranAt` (the injected clock) not from `occurred_at`.
+
+### 0.9 Final full run (session 8, 2026-12-15)
+| Check | Result |
+|---|---|
+| `scripts/mvn.sh test` | **774 tests, 0 failures, 0 errors, 0 skipped** |
+| Frontend `npx vitest run` | **244 tests / 25 files, all green** (under heavy CPU load a few unrelated tests time out; they pass alone, see lessons) |
+| `npm run build` | green |
+| e2e `module05` / `module05-extras` / `module05-restart` | 57 / 11 / 14 PASS, 0 FAIL |
+| e2e `module07` / `module08` / `module09` / `module11` | 33 / 56 / 59 / 64 PASS, 0 FAIL (`module09` with -Xmx192m, its 50 000-row seed is deleted again) |
+| e2e `modules-ui-backend` | 51 PASS |
+| real Chrome `ui-smoke` / `ui-admin-dashboard` / `ui-reports` / `ui-privacy` / `ui-system-health` | 9 / 26 / 26 / 36 / 11 PASS (axe WCAG A/AA = 0 violations where checked, tablet + phone without sideways scroll) |
+| Docker full profile | built and run; login, SSE through nginx (> 45 s), check-in + photo, email in Mailpit, Permissions-Policy verified |
+First runs that failed and were fixed **in the script** (not weakened): `ui-system-health` (regex ignored the date in "Updated 15 Dec 00:10:11"), `module09` (picked the first "Zoë" row, which could be a leftover from an earlier run, now matches this run's candidate). A transient `Internal Server Error` seen on the dashboard was the Vite proxy while the backend was restarting (log: `ECONNREFUSED 127.0.0.1:8080`).
+
 ## 0.2 Lessons learned (keep in mind for later modules)
 - Quartz job keys must be unique per due time (a job rescheduling itself under its own key gets deleted by Quartz at completion).
 - Anything scheduled in Quartz inside a Spring tx only becomes visible at commit; `idleWaitTime` must be short.
@@ -174,49 +195,18 @@ Specs are the source of truth: `requirement.md` and `modules/NN-*/spec.md`, plus
 
 ---
 
-## 3. TODO — remaining backend (in this order)
+## 3. Facts to remember about the early steps (all done)
+- `TimerService` schedules from AFTER_COMMIT listeners inside `REQUIRES_NEW` transactions (Spring's `LocalDataSourceJobStore` only commits Quartz rows when a Spring tx is active).
+- `InterviewCardService` SQL (aliases `i,c,r,u,a`); `CheckInService` advisory locks on phone and email; `@Valid @RequestPart("data")` JSON part in `CheckInController`.
+- `terminated_at` is set to the **deadline** in `DeadlineHandler`; Quartz grace/reconcile use `app.reconcile-grace-ms`.
+- ID proof type enum: `AADHAAR, PAN, PASSPORT, DRIVING_LICENCE, VOTER_ID, COMPANY_ID, OTHER`. Check-in request has the extra required field `noticeAcknowledged: true`.
+- Original per-module plans for the steps (realtime, dashboards, reports, privacy, bootstrap) are superseded by the module specs and `docs/api-reference.md`.
 
-**Steps 0-4 are DONE and were exercised by the Module 05 e2e** (Quartz persistence after commit, card/ack SQL, the multipart check-in with `data` JSON part + PNG photo all work). Facts to remember about them:
-- `TimerService` schedules from AFTER_COMMIT listeners inside `REQUIRES_NEW` transactions (Spring's `LocalDataSourceJobStore` only commits Quartz rows when a Spring tx is active). Verify rows appear in `qrtz_triggers` after a check-in, and that a deadline fires (use `APP_TIME_SCALE=30`).
-- `InterviewCardService` SQL (aliases `i,c,r,u,a`) and `AlertController.summary` SQL; `CheckInService` advisory-lock query (`pg_advisory_xact_lock(hashtext(:p))` via `.query().listOfRows()`).
-- `@Valid @RequestPart("data")` JSON part in `CheckInController` (the client must send `data` with content-type `application/json`).
-- `terminated_at` is set to the **deadline** (not "now") in `DeadlineHandler`; Quartz grace/reconcile use `app.reconcile-grace-ms`.
-- ID proof type enum used: `AADHAAR, PAN, PASSPORT, DRIVING_LICENCE, VOTER_ID, COMPANY_ID, OTHER` (frontend must match).
-- Check-in request has an extra required field `noticeAcknowledged: true` (not in the spec's sample JSON).
+## 4. Frontend
+Done: login / forgot / set-password / change-password, Guard (dashboard + check-in with camera), Interviewer, public Ack page, Admin: dashboard, reports, users, rooms, settings, email log, audit log, privacy, system health. Shared: `useLiveEvents`, `useServerClock`, role-guarded router. Nothing left from the original list.
 
-**Step 5 — `realtime` (Module 07) — DONE (session 4), original plan kept for reference.** `SseController` `GET /api/events/stream` (`SseEmitter(0L)`, `Last-Event-ID` replay from 1000-event ring buffer else `resync` event, heartbeat comment every 20 s, max 5 streams/user, header `X-Accel-Buffering: no`), `SseHub`, `RealtimeEvent(id,type,payload,interviewerId,guards,admins)`, `RealtimePublisher` (AFTER_COMMIT listeners for the 3 event records → names `interview.created|updated|exited|terminated`, `alert.opened|reminder|escalated|exhausted|acknowledged`, `email.failed`; payload = `InterviewCard`; audience: GUARD/ADMIN all, INTERVIEWER only own).
-
-**Step 6 — `dashboard` (Module 08) — DONE (sessions 5 and 6; real paths in `docs/api-reference.md`), original plan kept for reference:** `GET /api/guard/dashboard`, `/api/interviewer/dashboard`, `/api/interviewer/history`, `/api/admin/dashboard` (KPIs), `/api/admin/interviews` (filters from,to,interviewerId,roomId,status,q,page,size,sort), `/api/admin/interviews/needs-review` (AUTO_CLOSED, ADMIN_FORCED, backdated, exhausted alerts, FAILED emails), `/api/admin/interviews/{id}` (adds phone/email/ID last4). Guard sort: TERMINATED, OVERTIME, EXTENDED, then least time left.
-
-**Step 7 — `report` (Module 09) — DONE (session 7; real definitions in `docs/api-reference.md`), original plan kept for reference:** `ReportQueryService` + endpoints `summary|by-interviewer|by-room|by-day|response-times`, `ExportService` CSV (commons-csv, UTF-8 BOM) + XLSX (POI `SXSSFWorkbook`), exclude contact details unless `includeContact=true` (audited `EXPORT_CREATED`), 50 000-row cap, definitions per spec §4.
-
-**Step 8 — `privacy` (Module 11)**: `RetentionService` (purge candidates whose interview exited before `now - retention_days`: delete photo, blank PII, `purged_at`, blank related email bodies/recipients; audit `DATA_PURGED`; audit-log purge uses `SELECT set_config('app.audit_purge','on',true)`), `RetentionJob` (`@Scheduled` daily 02:00 company tz), orphan photo sweeper, `PrivacyAdminController` (`erase`, `id-number` reveal audited, `retention-status`, `retention-run?dryRun`).
-
-**Step 9 — Bootstrap (DONE in session 3: `bootstrap/BootstrapRunner`)**: `BootstrapRunner` (`ApplicationRunner`): if `users` empty create the Admin from `app.bootstrap.*`; if `app.bootstrap.seed-demo` also create demo guard + 2 interviewers (`must_change_password=false`, documented DEV passwords) + 4 rooms. (Encryption-key length validation already lives in `FieldEncryptor`.) Admin password must satisfy `PasswordPolicy`.
-
-**Step 10 — tests & verification**
-- Unit tests (JUnit): `InterviewStateMachine` full status×command matrix, `RetryPolicy`, `SettingKey.validate`, `CsvSafe`, `AckTokenService`, `FieldEncryptor`, `PasswordPolicy`.
-- `scripts/e2e.mjs` (Node 20 `fetch`, manual cookie jar + `X-XSRF-TOKEN` header from the `XSRF-TOKEN` cookie): start backend with `APP_TIME_SCALE=30 APP_RECONCILE_INTERVAL_MS=3000 APP_RECONCILE_GRACE_MS=1500`; scenarios S1–S5, S8, S10, S12, S13, S17 from `docs/testing-strategy.md`; read emails from Mailpit API `http://localhost:8025/api/v1/messages`.
-- Also verify: restart-mid-timer (kill the JVM during an alert, restart, exactly one catch-up reminder), role matrix (every endpoint × 3 roles).
-
----
-
-## 4. TODO — frontend (started: `frontend/` Vite+React+TS scaffold with `api.ts` (cookie+CSRF), `pages/AckPage.tsx` (public acknowledge page), `components/AlertStatus.tsx`; `npm run build` + 17 vitest tests green. Everything else below is still to do.)
-
-Create `frontend/` (React 18 + TypeScript + Vite; deps: `react-router-dom`, `@tanstack/react-query`, `@mui/material`, `@mui/icons-material`, `@emotion/react`, `@emotion/styled`). Vite dev proxy `/api` → `http://localhost:8080`. API client must send `X-XSRF-TOKEN` (value of the `XSRF-TOKEN` cookie) on non-GET and `credentials: 'include'`.
-
-**Admin dashboard (KPIs, interview table, drawer, needs-review) is DONE (session 6); reports + export (Module 09) is DONE too (session 7); what is still to do in this list: system health, privacy tools (Module 11), Dockerfiles.** Screens (details in `modules/08-dashboards/spec.md`): Login, Change password, Set password (`/set-password/:token`), Forgot password; **Guard** dashboard (urgency-sorted cards, colour+icon+text status, `Countdown` from `deadlineAt` + server-clock offset, Extend with disabled-reason, Mark Exit with confirm, sticky red TERMINATED banner + optional sound) and **Check-in** form (`getUserMedia` camera → canvas → JPEG ≤1024 px, file-input fallback, `clientRequestId`, notice checkbox, room-conflict confirm); **Interviewer** dashboard (pending acks with Acknowledge, today, history, Start, "Candidate already left"); **Public Ack page** `/ack/:token` (GET preview, POST button, "Acknowledge all"); **Admin**: dashboard KPIs + interview table + drawer (timeline, alerts, emails, ack-on-behalf, force-exit), needs-review, users, rooms, settings, reports + export, audit log, email log (resend), system health, privacy tools. Shared: `useLiveEvents`/`useServerClock` (DONE, session 4, `frontend/src/live/`), role-guarded router (`/api/auth/me`).
-
-Then: `frontend/Dockerfile` (node build → nginx, proxy `/api` to `backend:8080`, header `Permissions-Policy: camera=(self)`), `backend/Dockerfile` (multi-stage maven build → `eclipse-temurin:21-jre`).
-
----
-
-## 5. TODO — finish
-
-1. Update `docs/getting-started.md` with real, tested commands (currently describes a planned flow and says "nothing runs").
-2. Add a short "deviations from spec" note (JdbcClient not JPA; reconcile/EOD/retention use Spring `@Scheduled` not Quartz cron; local-disk object store by default (S3 adapter available); `app.time-scale` test hook; EOD closer is state-based).
-3. Run everything: build, unit tests, e2e script, frontend `npm run build`; fix failures.
-4. Commit (message trailer: `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`), then push once the user has run `gh auth login`.
+## 5. Finish — done in session 8
+`docs/getting-started.md` and `README.md` rewritten and verified from a clean state (fresh compose project with its own database); "Deviations from spec" lives in `docs/getting-started.md`.
 
 ## 6. Design contracts to keep consistent
 
@@ -226,3 +216,10 @@ Then: `frontend/Dockerfile` (node build → nginx, proxy `/api` to `backend:8080
 - Time: store UTC `timestamptz`; deadlines use `TimeScale` (`scale.minutes(..)`, `scale.seconds(..)`); never `Instant.now()` — inject `Clock`.
 - Roles: GUARD = check-in/extend/exit; INTERVIEWER = own data + acknowledge; ADMIN = read everything + users/rooms/settings/reports/audit/privacy + ack-on-behalf + force-exit.
 - Defaults and ranges of settings live in `SettingKey`; `max_extensions=0` ⇒ first deadline terminates directly.
+
+## 7. What is genuinely still open
+- **Push to GitHub:** `gh` is not logged in. Run `gh auth login`, then `gh repo create interview-visitor-tracking-system --private --source=. --remote=origin --push` (an `origin` may already exist from session 6; then just `git push`).
+- Never verified against the real thing: S3 adapter against real AWS/MinIO; CSV opened in Excel itself; Gmail/Outlook rendering of the emails; real tablet/phone camera; HTTPS/HSTS deployment (nginx here is plain HTTP; `COOKIE_SECURE` must be true behind TLS).
+- Not built (specs' later phases / gaps): Testcontainers/GreenMail (DB tests use the dev Postgres), 100-deadlines load test and kill-JVM-in-transaction chaos test, multi-instance SSE `LISTEN/NOTIFY`, 30/min check-in rate limit, optimistic `STALE_VERSION`, key-rotation background task, legal hold, SSO/2FA, virtualised guard list, PWA manifest, OWASP ZAP/dependency scan in CI, PIA and go-live checklist items (non-dev).
+- Test-only settings to keep at defaults in production: `APP_TIME_SCALE=1`, `APP_BOOTSTRAP_SEED_DEMO=false`, new `APP_ENCRYPTION_KEY` and `APP_ACK_TOKEN_SECRET`.
+- The e2e scripts leave demo data in the dev DB ("E2E.../UI..." candidates, extra users/rooms); harmless.

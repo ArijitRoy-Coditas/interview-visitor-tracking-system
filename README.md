@@ -34,7 +34,7 @@ docker compose --profile full up --build -d      # first build downloads Maven/n
 |---|---|---|
 | Guard | `guard@example.com` | `Demo-Pass-12345` |
 | Interviewer | `priya@example.com`, `rahul@example.com` | `Demo-Pass-12345` |
-| Admin | `admin@example.com` | `ChangeMe-Admin-123` - **you must set a new password at first login** (12+ characters, must not contain "admin") |
+| Admin | `admin@example.com` | `ChangeMe-Admin-123` - **you must set a new password at first login** (10+ characters, must not contain "admin") |
 
 Stop with `docker compose --profile full down` (add `-v` only if you want to delete the database and photos).
 
