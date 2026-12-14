@@ -113,6 +113,7 @@ backend/                 Spring Boot app (com.coditas.visitortracker: auth, user
 frontend/                React + Vite app (src/pages/{guard,interviewer,admin}, src/live = SSE hooks)
 scripts/mvn.sh           Maven in Docker (no local Maven)        scripts/restart-backend.sh   dev helper
 scripts/e2e/             end-to-end scripts against the real stack
+backend/Dockerfile, frontend/Dockerfile (+ nginx.conf.template)   images for the `full` profile
 docker-compose.yml       postgres + mailpit; `--profile full` adds backend + frontend images
 modules/, docs/, requirement.md, progress.md    specs, API reference, DB schema, status
 ```
@@ -128,5 +129,6 @@ modules/, docs/, requirement.md, progress.md    specs, API reference, DB schema,
 | Admin cannot log in with `ChangeMe-Admin-123` | the first password was already changed; reset the database volume (`docker compose down -v`, **deletes data**) or use "Forgot password" and read the mail in Mailpit |
 | Camera does not start | use `http://localhost` or HTTPS; allow the camera in the browser; otherwise the form offers a file upload |
 | No emails arrive | check Mailpit (:8025) and the Admin "Email log" for FAILED rows; `MAIL_HOST`/`MAIL_PORT` must point to the SMTP server (`mailpit:1025` inside compose) |
+| `curl localhost:8080` / `:8088` hangs although the containers are healthy | a host security product (seen: Kaspersky `kesl`) intercepting host-to-container traffic on common ports. The compose file already runs the containers on internal ports 8081 (backend) and 8089 (nginx) and publishes them as 8080 / 8088, which avoids it here; if it still hangs, change the published port numbers |
 | Docker build cannot download dependencies ("Temporary failure in name resolution") | on some hosts container DNS only works with host networking; the compose file already builds with `network: host`. For `scripts/mvn.sh` the same flag is built in |
 | DB tests are reported as skipped | PostgreSQL on :5434 is not running (`docker compose up -d`) |

@@ -26,7 +26,10 @@ services:
 
   backend:
     profiles: ["full"]
-    build: ./backend
+    # network: host -> Maven/npm downloads during the build (container DNS does not resolve on the dev machine;
+    # harmless elsewhere). Runtime containers still use the normal compose network.
+    build: { context: ./backend, network: host }
+    image: visitor-tracker-backend:latest
     depends_on:
       postgres:
         condition: service_healthy
@@ -38,23 +41,35 @@ services:
       MAIL_PORT: 1025
       APP_BASE_URL: ${APP_BASE_URL:-http://localhost:8088}
       APP_PHOTO_DIR: /data/photos
+      # Internal port 8081, not 8080: Kaspersky (kesl) on the dev machine intercepts host->container TCP to
+      # container ports 80/8080/8088/... (docker-proxy connections hang). Published host port stays 8080.
+      SERVER_PORT: 8081
       APP_ENCRYPTION_KEY: ${APP_ENCRYPTION_KEY:-ZGV2LW9ubHktMzItYnl0ZS1rZXktY2hhbmdlLW1lISE=}
       APP_ACK_TOKEN_SECRET: ${APP_ACK_TOKEN_SECRET:-dev-only-ack-secret-change-me}
       APP_BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-admin@example.com}
       APP_BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-ChangeMe-Admin-123}
       APP_BOOTSTRAP_SEED_DEMO: ${SEED_DEMO:-true}
+      # TEST ONLY (see README "Trigger an overtime alert quickly"): keep the defaults for anything real.
+      APP_TIME_SCALE: ${APP_TIME_SCALE:-1}
+      APP_RECONCILE_INTERVAL_MS: ${APP_RECONCILE_INTERVAL_MS:-30000}
+      APP_RECONCILE_GRACE_MS: ${APP_RECONCILE_GRACE_MS:-10000}
     volumes:
       - photos:/data/photos
     ports:
-      - "8080:8080"
+      - "8080:8081"
 
   frontend:
     profiles: ["full"]
-    build: ./frontend
+    build: { context: ./frontend, network: host }
+    image: visitor-tracker-frontend:latest
     depends_on:
       - backend
+    environment:
+      # Same Kaspersky workaround as the backend: nginx listens on 8089 inside the container, published as 8088.
+      NGINX_PORT: 8089
+      BACKEND_URL: http://backend:8081
     ports:
-      - "8088:80"
+      - "8088:8089"
 
 volumes:
   pgdata:
