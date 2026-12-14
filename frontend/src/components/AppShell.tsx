@@ -21,6 +21,7 @@ export const NAV: Record<Role, NavItem[]> = {
     { to: '/admin/emails', label: 'Email log' },
     { to: '/admin/audit', label: 'Audit log' },
     { to: '/admin/privacy', label: 'Privacy' },
+    { to: '/admin/health', label: 'System health' },
   ],
 };
 

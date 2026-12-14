@@ -51,7 +51,7 @@ describe('AppShell', () => {
 
   it('shows the admin menu to an admin', async () => {
     setup('ADMIN');
-    for (const name of ['Dashboard', 'Users', 'Rooms', 'Settings', 'Email log', 'Audit log', 'Reports', 'Privacy'])
+    for (const name of ['Dashboard', 'Users', 'Rooms', 'Settings', 'Email log', 'Audit log', 'Reports', 'Privacy', 'System health'])
       expect(await screen.findByRole('link', { name })).toBeInTheDocument();
   });
 

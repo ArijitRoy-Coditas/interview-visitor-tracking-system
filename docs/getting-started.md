@@ -1,63 +1,40 @@
 # Getting Started
 
-> **Status: nothing to run yet.** This repository currently contains only the plan and specifications. There is no backend, frontend, database or Docker setup. This page describes **how the system will be started once Phase 0 is built** (see [build plan](build-plan.md)), so the team knows the target. Commands below are planned, not working.
+The system is built and runs. **The main instructions are in the [README](../README.md)** (quick start with Docker, developer mode, tests, configuration, troubleshooting). This page adds the details a developer needs.
 
-## 1. Is the database connected?
+## Is the database connected?
+Yes. PostgreSQL 16 runs as a compose service (host port 5434). The backend reads `DB_URL`, `DB_USER`, `DB_PASSWORD`, **Flyway** creates every table on first start (schema, Quartz, Spring Session), and `GET /actuator/health` reports the database as `UP`/`DOWN` (details for the Admin).
 
-**No.** No application code exists, so there is no database, no connection, and no migrations yet.
-
-What exists is the **design**: PostgreSQL 16, tables and constraints in [database-schema.md](database-schema.md). The database will be connected during **Phase 0 / Module 01**:
-
-1. PostgreSQL runs as a container (Docker Compose).
-2. The Spring Boot app reads the connection from environment variables (`DB_URL`, `DB_USER`, `DB_PASSWORD`).
-3. **Flyway** creates the tables automatically on first start (including the Quartz and session tables).
-4. `/actuator/health` reports the database as `UP` or `DOWN`, which is how you will check the connection.
-
-## 2. Planned startup (after Phase 0)
-
-### Prerequisites
-- Java 21, Maven 3.9+
-- Node 20+ and npm
-- Docker and Docker Compose
-- A browser; use `http://localhost` for camera testing (browsers allow the camera on localhost only; any other address needs HTTPS)
-
-### Planned repository layout
-```
-backend/            Spring Boot app
-frontend/           React + Vite app
-docker-compose.yml  postgres, minio, mailpit
-.env.example        template for local settings (copy to .env)
-```
-
-### Planned steps
+## Commands that work
 ```bash
-# 1. Local settings (never commit .env)
-cp .env.example .env
-
-# 2. Start infrastructure: PostgreSQL, MinIO (photos), Mailpit (fake email inbox)
-docker compose up -d
-
-# 3. Start the backend (runs Flyway migrations, seeds a first Admin and sample rooms)
-cd backend && ./mvnw spring-boot:run
-
-# 4. Start the frontend
-cd frontend && npm install && npm run dev
+docker compose up -d                                  # PostgreSQL + Mailpit
+scripts/mvn.sh -q -B -DskipTests package              # backend jar (Maven runs in Docker)
+APP_BOOTSTRAP_SEED_DEMO=true java -jar backend/target/visitor-tracker.jar
+cd frontend && npm install && npm run dev             # http://localhost:5173
+docker compose --profile full up --build -d           # everything in containers: http://localhost:8088
 ```
-
-### Planned local addresses
 | What | URL |
-|------|-----|
-| App (React) | http://localhost:5173 |
-| API | http://localhost:8080/api |
-| Health check | http://localhost:8080/actuator/health |
-| Mailpit (see alert emails locally) | http://localhost:8025 |
-| MinIO console (photos) | http://localhost:9001 |
+|---|---|
+| App (dev server) / app (Docker, nginx) | http://localhost:5173 / http://localhost:8088 |
+| API, health | http://localhost:8080/api, http://localhost:8080/actuator/health |
+| Mailpit (alert emails) | http://localhost:8025 |
 
-### First login (planned)
-The first start creates one Admin from `.env` (`BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_PASSWORD`), which must be changed at first login. The Admin then creates guards and interviewers.
+First login: the first start creates one Admin from `APP_BOOTSTRAP_ADMIN_EMAIL` / `APP_BOOTSTRAP_ADMIN_PASSWORD` (`admin@example.com` / `ChangeMe-Admin-123`); the password must be changed at first login. With `APP_BOOTSTRAP_SEED_DEMO=true` (dev only) a demo guard and two interviewers are also created, see the README.
 
-## 3. What to do right now
+## Deviations from the spec
+These are conscious differences between the build and the original module specs:
 
-1. Review and confirm the assumptions in [requirement.md](../requirement.md#3-clarifying-questions-and-assumed-answers).
-2. Decide hosting, email provider and retention period (see [build plan, section 5](build-plan.md#5-decisions-needed-from-you-before-coding)).
-3. Start **Phase 0** (project skeleton, Docker Compose, CI). Once it exists, this page will be updated with real, tested commands.
+| Spec says | Build does | Why / note |
+|---|---|---|
+| JPA / jOOQ | Spring **JdbcClient** with plain SQL (parameterised) | simpler, explicit locking order; no ORM state |
+| Reconcile, end-of-day close and retention as Quartz cron jobs | Spring `@Scheduled` loops: reconcile (30 s and on startup), `EndOfDayCloser` (state-based: closes everything checked in before the last 23:30 boundary), `RetentionJob` (state-based nightly 02:00 in the company zone, catches up after downtime) | the company time zone is a database setting a fixed cron cannot follow; state-based jobs survive restarts. Per-interview deadlines/reminders/auto-start **do** use Quartz (JDBC store) |
+| Photos in S3/MinIO | Local-disk object store by default; an **S3 adapter** (`APP_STORAGE_TYPE=s3`) is built | verified against mocks only, not real AWS/MinIO. Object key is `photos/{uuid}.jpg` |
+| - | `app.time-scale` / `APP_TIME_SCALE` | TEST-ONLY hook so e2e tests finish quickly; keep `1` |
+| End-of-day close as a cron | State-based `EndOfDayCloser` | see above |
+| Photo access via short-lived signed URLs | Session-bound, `no-store` endpoint `GET /api/interviews/{id}/photo` | the spec allows "the app's authorised endpoint" |
+| Endpoint names `/api/guard/dashboard`, `/api/interviewer/dashboard`, `/history` | `/api/guard/interviews`, `/api/interviewer/interviews?scope=active\|history` | see [api-reference](api-reference.md) |
+| - | Extra endpoints: `GET /api/admin/reports/by-position`, `GET /api/admin/privacy/candidates?q=` | needed by the Reports and Privacy screens |
+| Check-in JSON | extra required field `noticeAcknowledged: true` | the guard confirms the privacy notice (FR-PR-9) |
+| 30/min check-in rate limit, optimistic `STALE_VERSION` on extend | not built | extend is made safe by `expectedExtensionsUsed` |
+
+For the open items and the history of decisions see [progress.md](../progress.md).
