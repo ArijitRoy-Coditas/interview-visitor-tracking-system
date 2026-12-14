@@ -51,8 +51,14 @@ describe('AppShell', () => {
 
   it('shows the admin menu to an admin', async () => {
     setup('ADMIN');
-    for (const name of ['Users', 'Rooms', 'Settings', 'Email log', 'Audit log'])
+    for (const name of ['Dashboard', 'Users', 'Rooms', 'Settings', 'Email log', 'Audit log'])
       expect(await screen.findByRole('link', { name })).toBeInTheDocument();
+  });
+
+  it('the account button is a 48 px touch target', async () => {
+    setup('GUARD');
+    const button = await screen.findByRole('button', { name: /Account menu for Gita/ });
+    expect(button).toHaveStyle({ width: '48px', height: '48px' });
   });
 
   it('logs out through the account menu and returns to the login page', async () => {

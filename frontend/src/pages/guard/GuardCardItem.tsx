@@ -65,10 +65,10 @@ export default function GuardCardItem({ card, settings, onOpen }: { card: Interv
       <ButtonBase onClick={onOpen} aria-haspopup="dialog" sx={{ display: 'flex', justifyContent: 'flex-start', textAlign: 'left', gap: 2, borderRadius: 1, width: '100%', minHeight: 48 }}>
         <Avatar variant="rounded" src={card.photoUrl ?? undefined} alt={`Photo of ${card.candidateName}`} sx={{ width: 72, height: 72, fontSize: 24 }}>{initials(card.candidateName)}</Avatar>
         <Box sx={{ minWidth: 0 }}>
-          <Typography variant="h6" component="h3" sx={{ lineHeight: 1.2 }}>{card.candidateName}</Typography>
+          <Typography variant="h6" component="h2" sx={{ lineHeight: 1.2 }}>{card.candidateName}</Typography>
           <Typography variant="body2" color="text.secondary">{card.position}</Typography>
           <Typography variant="body2">{card.roomName} · Interviewer: {card.interviewerName}</Typography>
-          <Box component="span" sx={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>Open details</Box>
+          <Box component="span" sx={{ position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' }}>Open details</Box>
         </Box>
       </ButtonBase>
 

@@ -57,7 +57,7 @@ function renderPage() {
     <QueryClientProvider client={qc}><MemoryRouter><LiveProvider><GuardDashboardPage /></LiveProvider></MemoryRouter></QueryClientProvider>);
 }
 
-const names = () => screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
+const names = () => screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent); // h1 page title, then one h2 per card (Lighthouse heading-order)
 
 beforeEach(() => {
   document.cookie = 'XSRF-TOKEN=abc';
@@ -87,6 +87,13 @@ describe('GuardDashboardPage list', () => {
     expect(counters.getByText('Terminated').previousSibling).toHaveTextContent('1');
     expect(screen.getByRole('link', { name: /New check-in/ })).toHaveAttribute('href', '/guard/check-in');
     expect(screen.getByAltText('Photo of Neha Rao')).toHaveAttribute('src', '/api/interviews/a/photo');
+  });
+
+  it('the screen-reader-only "Open details" label really is 1 px (width: 1 in sx means 100%, which made the page scroll sideways on a portrait tablet)', async () => {
+    mockServer([mk({ id: 'a', candidateName: 'Neha Rao' })]);
+    renderPage();
+    const hidden = await screen.findByText('Open details');
+    expect(hidden).toHaveStyle({ width: '1px', height: '1px', position: 'absolute', overflow: 'hidden' });
   });
 
   it('shows the empty state', async () => {

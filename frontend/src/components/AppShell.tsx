@@ -39,7 +39,7 @@ function Bar() {
           ))}
         </Box>
         <LiveIndicator state={live} />
-        <IconButton color="inherit" aria-label={`Account menu for ${user.name}`} onClick={(e) => setAnchor(e.currentTarget)}><AccountCircleIcon /></IconButton>
+        <IconButton color="inherit" aria-label={`Account menu for ${user.name}`} onClick={(e) => setAnchor(e.currentTarget)} sx={{ width: 48, height: 48 }}><AccountCircleIcon /></IconButton>
         <Menu anchorEl={anchor} open={!!anchor} onClose={() => setAnchor(null)}>
           <MenuItem disabled>{user.name} ({user.role.toLowerCase()})</MenuItem>
           <MenuItem onClick={() => { setAnchor(null); nav('/change-password'); }}>Change password</MenuItem>
