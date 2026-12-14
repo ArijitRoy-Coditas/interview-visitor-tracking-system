@@ -19,7 +19,7 @@ docker compose --profile full up --build -d           # everything in containers
 | API, health | http://localhost:8080/api, http://localhost:8080/actuator/health |
 | Mailpit (alert emails) | http://localhost:8025 |
 
-First login: the first start creates one Admin from `APP_BOOTSTRAP_ADMIN_EMAIL` / `APP_BOOTSTRAP_ADMIN_PASSWORD` (`admin@example.com` / `ChangeMe-Admin-123`); the password must be changed at first login. With `APP_BOOTSTRAP_SEED_DEMO=true` (dev only) a demo guard and two interviewers are also created, see the README.
+First login: the first start creates one Admin from `APP_BOOTSTRAP_ADMIN_EMAIL` / `APP_BOOTSTRAP_ADMIN_PASSWORD` (set them in your `.env`, see `.env.example`); the password must be changed at first login. With `APP_BOOTSTRAP_SEED_DEMO=true` (dev only) a demo guard and two interviewers are also created, see the README ("Where to get the credentials").
 
 ## Deviations from the spec
 These are conscious differences between the build and the original module specs:

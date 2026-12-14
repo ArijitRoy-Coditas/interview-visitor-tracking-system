@@ -26,15 +26,12 @@ docker compose --profile full up --build -d      # first build downloads Maven/n
 | **The app** (nginx: web UI + `/api` proxy, SSE unbuffered) | http://localhost:8088 |
 | Backend directly | http://localhost:8080 (health: `/actuator/health`) |
 | **Mailpit** (every email the system sends lands here) | http://localhost:8025 |
-| PostgreSQL | `localhost:5434`, db/user `visitor_tracker` / `visitor`, password `visitor_dev_pw` |
+| PostgreSQL | `localhost:5434` (database, user and password: `DB_NAME`, `DB_USER`, `DB_PASSWORD` in [`.env.example`](.env.example)) |
 
-**Demo accounts** (created only because `SEED_DEMO=true`, which the compose file defaults to - **DEV ONLY**, never in a real environment; it also creates rooms 1A, 1B, 2A, 3B):
-
-| Role | Login | Password |
-|---|---|---|
-| Guard | `guard@example.com` | `Demo-Pass-12345` |
-| Interviewer | `priya@example.com`, `rahul@example.com` | `Demo-Pass-12345` |
-| Admin | `admin@example.com` | `ChangeMe-Admin-123` - **you must set a new password at first login** (10+ characters, must not contain "admin") |
+**Where to get the credentials.** None are printed here on purpose.
+* **Admin:** the first start creates one Admin from `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD`. Copy [`.env.example`](.env.example) to `.env` (never commit it) **and set your own password there before the first start**, then log in with that email and password. The app makes you choose a new password at first login (10+ characters, must not contain the part of your email before the `@`). If you do not create a `.env`, the defaults listed in `.env.example` apply; they are for local development only.
+* **Guard and Interviewers:** log in as Admin, open **Users**, create them, and read the invite email in Mailpit (http://localhost:8025): its link lets the new user choose a password. This is how real accounts are created.
+* **Demo accounts (DEV ONLY):** with `SEED_DEMO=true` (the compose default, set it to `false` for anything real) the first start also creates a demo guard, two demo interviewers and rooms 1A, 1B, 2A, 3B, so the screens have something to show. Their e-mail addresses and the demo password are defined in [`BootstrapRunner.java`](backend/src/main/java/com/coditas/visitortracker/bootstrap/BootstrapRunner.java).
 
 Stop with `docker compose --profile full down` (add `-v` only if you want to delete the database and photos).
 
@@ -87,13 +84,13 @@ Technical settings come from environment variables (`application.yml` maps them 
 
 | Environment variable | `app.*` / meaning | Default |
 |---|---|---|
-| `DB_URL`, `DB_USER`, `DB_PASSWORD` | PostgreSQL connection | `jdbc:postgresql://localhost:5434/visitor_tracker`, `visitor`, `visitor_dev_pw` |
+| `DB_URL`, `DB_USER`, `DB_PASSWORD` | PostgreSQL connection | local dev values in [`.env.example`](.env.example) / `application.yml` |
 | `MAIL_HOST`, `MAIL_PORT` | SMTP server | `localhost`, `1025` (Mailpit) |
 | `APP_MAIL_ENABLED`, `APP_MAIL_FROM` | send mail / sender address | `true`, `alerts@visitor-tracker.local` |
 | `APP_BASE_URL` | base of links in emails (acknowledge, invite) | `http://localhost:5173` (compose: `:8088`) |
 | `APP_ENCRYPTION_KEY` | base64 of 32 bytes; AES-256-GCM key for ID numbers (`openssl rand -base64 32`). The app refuses to start with a bad key. **Change it for any real environment and keep it: data encrypted with a lost key is unreadable** | a dev-only key |
 | `APP_ACK_TOKEN_SECRET` | secret behind acknowledge-link tokens. Change it for real use | dev-only value |
-| `APP_BOOTSTRAP_ADMIN_EMAIL`, `APP_BOOTSTRAP_ADMIN_PASSWORD` | first Admin, created only when there are no users; must change the password at first login | `admin@example.com`, `ChangeMe-Admin-123` |
+| `APP_BOOTSTRAP_ADMIN_EMAIL`, `APP_BOOTSTRAP_ADMIN_PASSWORD` | first Admin, created only when there are no users; must change the password at first login. **Set your own** (compose reads them from `.env` as `BOOTSTRAP_ADMIN_EMAIL` / `BOOTSTRAP_ADMIN_PASSWORD`) | dev defaults in `.env.example` |
 | `APP_BOOTSTRAP_SEED_DEMO` | **DEV ONLY**: demo guard, interviewers, rooms | `false` (compose: `true`) |
 | `APP_STORAGE_TYPE` | `local` (disk) or `s3` | `local` |
 | `APP_PHOTO_DIR` | photo directory for `local` | `.data/photos` (compose: `/data/photos` volume) |
@@ -126,7 +123,7 @@ modules/, docs/, requirement.md, progress.md    specs, API reference, DB schema,
 | Backend fails at startup with `app.encryption-key must be a base64 encoded 32-byte key` | set `APP_ENCRYPTION_KEY` to `openssl rand -base64 32` |
 | Photo upload fails with an `ImageIO`/headless error | start Java with `-Djava.awt.headless=true`; if the host JRE still lacks image libraries run the jar in an `eclipse-temurin:21-jre` container with `--network host` (the Docker image already does this) |
 | `429 Too many requests` on login | login rate limit (20 / 10 min / IP); wait, or restart the backend |
-| Admin cannot log in with `ChangeMe-Admin-123` | the first password was already changed; reset the database volume (`docker compose down -v`, **deletes data**) or use "Forgot password" and read the mail in Mailpit |
+| Admin cannot log in with the password from `.env` | the first password was already changed at first login (the database remembers it). Use "Forgot password" and read the mail in Mailpit, or reset the database volume (`docker compose down -v`, **deletes all data**) |
 | Camera does not start | use `http://localhost` or HTTPS; allow the camera in the browser; otherwise the form offers a file upload |
 | No emails arrive | check Mailpit (:8025) and the Admin "Email log" for FAILED rows; `MAIL_HOST`/`MAIL_PORT` must point to the SMTP server (`mailpit:1025` inside compose) |
 | `curl localhost:8080` / `:8088` hangs although the containers are healthy | a host security product (seen: Kaspersky `kesl`) intercepting host-to-container traffic on common ports. The compose file already runs the containers on internal ports 8081 (backend) and 8089 (nginx) and publishes them as 8080 / 8088, which avoids it here; if it still hangs, change the published port numbers |
